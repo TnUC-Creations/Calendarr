@@ -101,9 +101,9 @@ func TestShouldTrackRadarrRelease(t *testing.T) {
 func TestDeleteRadarrEventsByKindDryRun(t *testing.T) {
 	cfg := defaultConfig()
 	events := []*calendar.Event{
-		{Summary: "Movie Theater Release"},
-		{Summary: "Movie Digital Release"},
-		{Summary: "Show S01E01"},
+		{Summary: "Movie Theater Release", Start: &calendar.EventDateTime{Date: "2027-01-02"}},
+		{Summary: "Movie Digital Release", Start: &calendar.EventDateTime{Date: "2027-01-02"}},
+		{Summary: "Show S01E01", Start: &calendar.EventDateTime{Date: "2027-01-02"}},
 	}
 
 	deleted, err := deleteRadarrEventsByKind(nil, "primary", &events, cfg, "radarr_digital", true)

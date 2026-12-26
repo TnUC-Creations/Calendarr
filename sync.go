@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -119,17 +120,28 @@ func shouldTrackRadarrRelease(cfg Config, releaseType string) bool {
 	}
 }
 
+// localToday is the current day where Calendarr runs, as 2006-01-02.
+func localToday() string { return time.Now().Format("2006-01-02") }
+
+// changeMessage describes an update to an event that is already on the calendar.
+func changeMessage(existing *calendar.Event, summary, date, label string) string {
+	if isAllDay(existing) && existing.Start.Date == date {
+		return fmt.Sprintf("%s color changed%s", summary, label)
+	}
+	return fmt.Sprintf("%s date changed to %s%s", summary, date, label)
+}
+
 func deleteRadarrEventsByKind(calSvc *calendar.Service, calendarID string, allEvents *[]*calendar.Event, cfg Config, kind string, dryRun bool) ([]string, error) {
 	var deleted []string
 	kept := (*allEvents)[:0]
 	for _, ev := range *allEvents {
-		if cleanupEventKind(ev.Summary, cfg) != kind {
+		if !isAllDay(ev) || cleanupEventKindForEvent(ev.Summary, ev.Description, cfg) != kind {
 			kept = append(kept, ev)
 			continue
 		}
 		ok := dryRun
 		if !dryRun {
-			if err := calSvc.Events.Delete(calendarID, ev.Id).Do(); err == nil {
+			if err := deleteCalendarEvent(calSvc, calendarID, ev.Id); err == nil {
 				ok = true
 			} else {
 				return deleted, fmt.Errorf("delete %q from %s: %w", ev.Summary, calendarID, err)
@@ -178,22 +190,29 @@ func targetLabel(t CalendarTarget, multi bool) string {
 
 // ---- Ignored shows ----------------------------------------------------------
 
-func loadIgnoredShows(file string) map[string]struct{} {
+func loadIgnoredShows(file string) (map[string]struct{}, error) {
 	set := make(map[string]struct{})
 	data, err := readDataFile(file)
 	if err != nil {
-		return set
+		if os.IsNotExist(err) {
+			return set, nil
+		}
+		return set, err
 	}
 	// Try JSON format first (new default).
 	var list []string
-	if json.Unmarshal(data, &list) == nil {
+	jsonErr := json.Unmarshal(data, &list)
+	if jsonErr == nil {
 		for _, s := range list {
 			s = strings.TrimSpace(s)
 			if s != "" {
 				set[s] = struct{}{}
 			}
 		}
-		return set
+		return set, nil
+	}
+	if strings.HasPrefix(strings.TrimSpace(string(data)), "[") {
+		return set, jsonErr // a damaged list, not the old text format
 	}
 	// Fall back to line-by-line text format for backward compatibility.
 	for _, line := range strings.Split(string(data), "\n") {
@@ -202,7 +221,7 @@ func loadIgnoredShows(file string) map[string]struct{} {
 			set[s] = struct{}{}
 		}
 	}
-	return set
+	return set, nil
 }
 
 // prevIgnoredFile is stored as JSON (replacing the Python pickle).
@@ -278,8 +297,12 @@ func sendPushover(token, user, message, sound string) {
 			"sound":   {sound},
 		})
 		if err != nil {
-			fmt.Printf("Pushover error: %v\n", err)
+			appLog("[Pushover] Could not send: %v", err)
 			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			answer, _ := io.ReadAll(io.LimitReader(resp.Body, 500))
+			appLog("[Pushover] Refused (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(answer)))
 		}
 		resp.Body.Close()
 	}
@@ -317,13 +340,19 @@ func buildPushoverMessage(added, updated, deleted []string) string {
 
 // ---- Google Calendar service ------------------------------------------------
 
+// calendarOptions says how to reach Google. Tests point it at a fake calendar.
+var calendarOptions = func(cfg Config) []option.ClientOption {
+	// Without a limit, a stalled sign-in renewal would block syncing for good.
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, &http.Client{Timeout: time.Minute})
+	token := &oauth2.Token{RefreshToken: cfg.GoogleRefreshToken}
+	return []option.ClientOption{option.WithTokenSource(oauthConfig("").TokenSource(ctx, token))}
+}
+
 func getCalService(cfg Config) (*calendar.Service, error) {
 	if cfg.GoogleRefreshToken == "" {
 		return nil, fmt.Errorf("Google Calendar not connected — go to Settings to connect your account")
 	}
-	token := &oauth2.Token{RefreshToken: cfg.GoogleRefreshToken}
-	tokenSource := oauthConfig("").TokenSource(context.Background(), token)
-	svc, err := calendar.NewService(context.Background(), option.WithTokenSource(tokenSource))
+	svc, err := calendar.NewService(context.Background(), calendarOptions(cfg)...)
 	if err != nil {
 		return nil, fmt.Errorf("creating calendar service: %w", err)
 	}
@@ -338,6 +367,7 @@ type SyncResult struct {
 	Updated          []string
 	Deleted          []string
 	SteamConfigError string
+	SteamWarning     string // a passing Steam problem, shown in the status only
 }
 
 const (
@@ -499,7 +529,12 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 		return result, err
 	}
 
-	currentIgnored := loadIgnoredShows(cfg.IgnoredShowsFile)
+	currentIgnored, err := loadIgnoredShows(cfg.IgnoredShowsFile)
+	if err != nil {
+		// Going on would add back every show the user ignored.
+		fmt.Fprintf(w, "[ERROR] The ignored shows list can't be read: %v\n", err)
+		return result, fmt.Errorf("the ignored shows list (%s) can't be read: %w", cfg.IgnoredShowsFile, err)
+	}
 	prevIgnored := loadPrevIgnored()
 
 	// Newly ignored = in current but not in previous.
@@ -530,50 +565,39 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 		fmt.Fprintf(w, "[Sync] Newly ignored this run (%d): %s\n", len(newlyIgnored), compactNames(newTitles, 10, len(newTitles)))
 	}
 
-	// deleteShowEvents removes generated Sonarr events for an ignored show.
-	// Returns the number of events deleted. Only logs when events are actually removed.
-	deleteShowEvents := func(title string) (int, error) {
-		removedCount := 0
+	// deleteIgnoredEvents removes generated Sonarr events of the given shows and
+	// returns how many were removed for each. It reads each calendar once.
+	deleteIgnoredEvents := func(titles []string) (map[string]int, error) {
+		removed := make(map[string]int)
 		for _, target := range targets {
-			var pageToken string
-			for {
-				call := calSvc.Events.List(target.ID).
-					SingleEvents(true).MaxResults(2500)
-				if pageToken != "" {
-					call = call.PageToken(pageToken)
+			events, err := listCalendarEvents(calSvc, target.ID)
+			if err != nil {
+				fmt.Fprintf(w, "[Cleanup] Error listing events on %s: %v\n", target.ID, err)
+				return removed, fmt.Errorf("cleanup list events on %s: %w", target.ID, err)
+			}
+			for _, ev := range events {
+				if generatedEventSource(ev, cfg) != "sonarr" {
+					continue
 				}
-				res, err := call.Do()
-				if err != nil {
-					fmt.Fprintf(w, "[Cleanup] Error listing events for %q on %s: %v\n", title, target.ID, err)
-					return removedCount, fmt.Errorf("cleanup list events for %q on %s: %w", title, target.ID, err)
-				}
-				for _, ev := range res.Items {
-					if cleanupEventSource(ev.Summary, ev.Description, cfg) == "sonarr" &&
-						sonarrSummaryMatchesShow(ev.Summary, title, cfg.EpisodeTemplate) {
-						ok := dryRun
-						if !dryRun {
-							if err := calSvc.Events.Delete(target.ID, ev.Id).Do(); err != nil {
-								fmt.Fprintf(w, "[Cleanup] Error deleting %q: %v\n", ev.Summary, err)
-								return removedCount, fmt.Errorf("cleanup delete %q: %w", ev.Summary, err)
-							} else {
-								ok = true
-							}
-						}
-						if ok {
-							removedCount++
-							msg := fmt.Sprintf("%s removed from calendar%s", ev.Summary, targetLabel(target, multiTarget))
-							result.Deleted = append(result.Deleted, msg)
-							fmt.Fprintln(w, msg)
+				for _, title := range titles {
+					if !sonarrSummaryMatchesShow(ev.Summary, title, cfg.EpisodeTemplate) {
+						continue
+					}
+					if !dryRun {
+						if err := deleteCalendarEvent(calSvc, target.ID, ev.Id); err != nil {
+							fmt.Fprintf(w, "[Cleanup] Error deleting %q: %v\n", ev.Summary, err)
+							return removed, fmt.Errorf("cleanup delete %q: %w", ev.Summary, err)
 						}
 					}
-				}
-				pageToken = res.NextPageToken
-				if pageToken == "" {
+					removed[title]++
+					msg := fmt.Sprintf("%s removed from calendar%s", ev.Summary, targetLabel(target, multiTarget))
+					result.Deleted = append(result.Deleted, msg)
+					fmt.Fprintln(w, msg)
 					break
 				}
 			}
 		}
-		return removedCount, nil
+		return removed, nil
 	}
 
 	// ---- Radarr ----------------------------------------------------------------
@@ -611,7 +635,7 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 				cfg.RadarrTrackTheater, cfg.RadarrTheaterDayOffset, cfg.RadarrTrackDigital, cfg.RadarrDigitalDayOffset)
 			progress(fmt.Sprintf("Processing %d Radarr movies...", len(movies)))
 
-			today := time.Now().Truncate(24 * time.Hour)
+			today := localToday()
 			radarrSkippedDL, radarrSkippedIgnored, radarrNoFutureDates := 0, 0, 0
 			radarrAddedCount, radarrUpdatedCount, radarrErrCount := 0, 0, 0
 			var radarrDLNames, radarrIgnoredNames, radarrNoDatesNames, radarrAddedNames, radarrUpdatedNames []string
@@ -676,8 +700,7 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 							return nil
 						}
 						rd = applyDayOffset(rd, offset)
-						t, err := time.Parse("2006-01-02", rd)
-						if err != nil || !t.After(today) {
+						if rd <= today {
 							return nil
 						}
 						summary := fmtMovieTitle(tmplStr, title)
@@ -707,7 +730,7 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 								}
 							}
 						} else if allDayEventNeedsUpdate(existing, rd, target.RadarrColorID) {
-							msg := fmt.Sprintf("%s date changed to %s%s", summary, rd, targetLabel(target, multiTarget))
+							msg := changeMessage(existing, summary, rd, targetLabel(target, multiTarget))
 							ok := dryRun
 							if !dryRun {
 								updated, e2 := calSvc.Events.Update(target.ID, existing.Id, ev).Do()
@@ -830,6 +853,7 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 			epResp.Body.Close()
 
 			now := time.Now().UTC()
+			today := localToday()
 
 			fmt.Fprintf(w, "[Sonarr] %d show(s), %d upcoming episode(s) in next 365 days\n",
 				len(shows), len(allEpisodes))
@@ -896,6 +920,11 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 						epOverview, _ := ep["overview"].(string)
 						ev := allDayCalendarEvent(summary, epOverview, airDate, target.SonarrColorID)
 						existing := existingEpEvents[summary]
+						if existing == nil && airDate < today {
+							// An offset can put an upcoming episode in the past. Past
+							// cleanup would remove it, and every sync would add it again.
+							continue
+						}
 						if existing == nil {
 							msg := fmt.Sprintf("%s on %s added to calendar%s", summary, airDate, targetLabel(target, multiTarget))
 							ok := dryRun
@@ -917,7 +946,7 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 								result.Added = append(result.Added, msg)
 							}
 						} else if allDayEventNeedsUpdate(existing, airDate, target.SonarrColorID) {
-							msg := fmt.Sprintf("%s date changed to %s%s", summary, airDate, targetLabel(target, multiTarget))
+							msg := changeMessage(existing, summary, airDate, targetLabel(target, multiTarget))
 							ok := dryRun
 							if !dryRun {
 								updated, e2 := calSvc.Events.Update(target.ID, existing.Id, ev).Do()
@@ -973,6 +1002,8 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 				fmt.Fprintf(w, "[Steam] Phase error: %v\n", steamErr)
 				if configErr {
 					result.SteamConfigError = steamErr.Error()
+				} else {
+					result.SteamWarning = steamErr.Error()
 				}
 			}
 			fmt.Fprintf(w, "[Steam] Phase complete in %s\n", time.Since(steamStart).Round(time.Millisecond))
@@ -991,18 +1022,14 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 			cleanupTitles = append(cleanupTitles, t)
 		}
 		sort.Strings(cleanupTitles)
-		cleanShowCount, dirtyShowCount, totalRemoved := 0, 0, 0
-		for _, title := range cleanupTitles {
-			n, err := deleteShowEvents(title)
-			if err != nil {
-				return result, err
-			}
+		removed, err := deleteIgnoredEvents(cleanupTitles)
+		if err != nil {
+			return result, err
+		}
+		totalRemoved, dirtyShowCount := 0, len(removed)
+		cleanShowCount := len(cleanupTitles) - dirtyShowCount
+		for _, n := range removed {
 			totalRemoved += n
-			if n > 0 {
-				dirtyShowCount++
-			} else {
-				cleanShowCount++
-			}
 		}
 		if dirtyShowCount > 0 {
 			fmt.Fprintf(w, "[Cleanup] Done — %d event(s) removed from %d show(s); %d show(s) already clean\n",
@@ -1072,7 +1099,10 @@ func loadIgnoredList() []string {
 	if err != nil {
 		return nil
 	}
-	set := loadIgnoredShows(cfg.IgnoredShowsFile)
+	set, err := loadIgnoredShows(cfg.IgnoredShowsFile)
+	if err != nil {
+		appLog("[UI] The ignored shows list can't be read: %v", err)
+	}
 	list := make([]string, 0, len(set))
 	for s := range set {
 		list = append(list, s)
@@ -1116,4 +1146,4 @@ func compactNames(names []string, max, total int) string {
 
 // ---- Episode regex (shared with cleanup) ------------------------------------
 
-var episodeRe = regexp.MustCompile(`\bS\d{2}E\d{2}\b`)
+var episodeRe = regexp.MustCompile(`\bS\d{2,}E\d{2,}\b`)

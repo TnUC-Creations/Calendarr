@@ -154,8 +154,8 @@ func syncWorker() {
 
 	// Auto-cleanup: remove past Calendarr events after a successful sync.
 	var cleanupDeleted []string
-	if cfg.AutoCleanupPast && !strings.Contains(status, "Error") {
-		var cleanupErr error
+	var cleanupErr error
+	if cfg.AutoCleanupPast && !statusFailed(status) {
 		cleanupDeleted, cleanupErr = runCleanup(cfg, "past")
 		if len(cleanupDeleted) > 0 {
 			stats.Deleted += len(cleanupDeleted)
@@ -180,7 +180,15 @@ func syncWorker() {
 			status = fmt.Sprintf("Success (Steam warning: %s)", result.SteamConfigError)
 		}
 	}
+	if result.SteamWarning != "" && status == "Success" {
+		status = fmt.Sprintf("Success (Steam warning: %s)", result.SteamWarning)
+	}
 	finishRun(runTime, status, changes, stats)
+
+	if cleanupErr != nil && cfg.UsePushover && cfg.PushoverOnError && cfg.PushoverToken != "" && cfg.PushoverUser != "" {
+		fmt.Fprintf(w, "[Pushover] Auto-cleanup failed — sending failure reason\n")
+		sendPushover(cfg.PushoverToken, cfg.PushoverUser, fmt.Sprintf("Auto-cleanup failed: %v", cleanupErr), cfg.PushoverSound)
+	}
 
 	// Log Pushover decisions and send — written to w so they appear in the log file.
 	if syncErr != nil {
@@ -234,6 +242,10 @@ func syncWorker() {
 		logFile.Close()
 	}
 }
+
+// statusFailed reports whether a run failed. Only the start counts, because a
+// warning after "Success" can quote an error.
+func statusFailed(status string) bool { return strings.HasPrefix(status, "Error") }
 
 func finishRunOnPanic(runTime time.Time) {
 	if p := recover(); p != nil {

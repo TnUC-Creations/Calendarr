@@ -193,7 +193,16 @@ func apiPreview(w http.ResponseWriter, r *http.Request) {
 			errMsg = err.Error()
 		}
 		if cfg.AutoCleanupPast && errMsg == "" {
-			result.Deleted = append(result.Deleted, simulateCleanup(cfg)...)
+			// A past event of an ignored show is on both lists.
+			listed := make(map[string]bool, len(result.Deleted))
+			for _, msg := range result.Deleted {
+				listed[msg] = true
+			}
+			for _, msg := range simulateCleanup(cfg) {
+				if !listed[msg] {
+					result.Deleted = append(result.Deleted, msg)
+				}
+			}
 		}
 		finishPreview(&result, errMsg)
 	})
@@ -732,6 +741,10 @@ func apiIgnoredSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		jsonOK(w, map[string]interface{}{"ok": false, "message": err.Error()})
+		return
+	}
+	if body.Shows == nil {
+		jsonError(w, http.StatusBadRequest, "The request has no list of shows, so nothing was changed.")
 		return
 	}
 	if err := saveIgnoredList(body.Shows); err != nil {

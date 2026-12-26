@@ -1,10 +1,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
+
+	"google.golang.org/api/calendar/v3"
+	"google.golang.org/api/googleapi"
 )
 
 // ---- Admin logging ----------------------------------------------------------
@@ -45,6 +50,31 @@ func separator() string {
 	return sep
 }
 
+// generatedEventSource says which source made an event, or "" if Calendarr did
+// not make it. Calendarr only makes all-day events, so an event with a start time
+// belongs to the user, whatever its title.
+func generatedEventSource(ev *calendar.Event, cfg Config) string {
+	if !isAllDay(ev) {
+		return ""
+	}
+	return cleanupEventSource(ev.Summary, ev.Description, cfg)
+}
+
+func isAllDay(ev *calendar.Event) bool {
+	return ev != nil && ev.Start != nil && ev.Start.Date != "" && ev.Start.DateTime == ""
+}
+
+// deleteCalendarEvent deletes one event. An event that is already gone is fine:
+// someone can delete it during a sync, and Google can still list it for a while.
+func deleteCalendarEvent(calSvc *calendar.Service, calendarID, eventID string) error {
+	err := calSvc.Events.Delete(calendarID, eventID).Do()
+	var apiErr *googleapi.Error
+	if errors.As(err, &apiErr) && (apiErr.Code == http.StatusNotFound || apiErr.Code == http.StatusGone) {
+		return nil
+	}
+	return err
+}
+
 func cleanupEventSource(summary, description string, cfg Config) string {
 	source := cleanupEventKindForEvent(summary, description, cfg)
 	switch source {
@@ -69,11 +99,14 @@ func cleanupEventKindForEvent(summary, description string, cfg Config) string {
 	}
 	theaterSuffix := templateSuffix(cfg.MovieTheaterTemplate)
 	digitalSuffix := templateSuffix(cfg.MovieDigitalTemplate)
-	if theaterSuffix != "" && hasSuffix(summary, theaterSuffix) {
-		return "radarr_theater"
-	}
-	if digitalSuffix != "" && hasSuffix(summary, digitalSuffix) {
+	theater := theaterSuffix != "" && hasSuffix(summary, theaterSuffix)
+	digital := digitalSuffix != "" && hasSuffix(summary, digitalSuffix)
+	// "Release" also ends "Digital Release", so the longer ending decides.
+	if digital && (!theater || len(digitalSuffix) > len(theaterSuffix)) {
 		return "radarr_digital"
+	}
+	if theater {
+		return "radarr_theater"
 	}
 	if episodeRe.MatchString(summary) {
 		return "sonarr"
@@ -197,8 +230,8 @@ func runCleanup(cfg Config, mode string) ([]string, error) {
 				if s == "" {
 					continue
 				}
-				if cleanupEventSource(s, ev.Description, cfg) != "" {
-					if err := calSvc.Events.Delete(target.ID, ev.Id).Do(); err != nil {
+				if generatedEventSource(ev, cfg) != "" {
+					if err := deleteCalendarEvent(calSvc, target.ID, ev.Id); err != nil {
 						msg := fmt.Sprintf("Cleanup delete error after %d deletions: %v", deleted, err)
 						adminLog(msg, "")
 						flushCleanupHistory(deletedMessages)
@@ -273,7 +306,7 @@ func simulateCleanup(cfg Config) []string {
 				if s == "" {
 					continue
 				}
-				if cleanupEventSource(s, ev.Description, cfg) != "" {
+				if generatedEventSource(ev, cfg) != "" {
 					wouldDelete = append(wouldDelete, s+" removed from calendar"+targetLabel(target, multiTarget))
 				}
 			}
@@ -330,14 +363,14 @@ func cleanupTargetCalendar(cfg Config, calendarID, mode string, sources []string
 		}
 		for _, ev := range res.Items {
 			scanned++
-			source := cleanupEventSource(ev.Summary, ev.Description, cfg)
+			source := generatedEventSource(ev, cfg)
 			if source == "" {
 				continue
 			}
 			if _, ok := wantedSources[source]; !ok {
 				continue
 			}
-			if err := calSvc.Events.Delete(calendarID, ev.Id).Do(); err != nil {
+			if err := deleteCalendarEvent(calSvc, calendarID, ev.Id); err != nil {
 				adminLog(fmt.Sprintf("%s target cleanup failed deleting %q from calendar %s after %d deletions: %v", label, ev.Summary, targetName, deleted, err), sourceDetail)
 				return deletedMessages, scanned, deleted, err
 			}

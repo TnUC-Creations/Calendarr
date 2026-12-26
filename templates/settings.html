@@ -133,7 +133,7 @@
                                             <strong>Auto-Cleanup Past</strong>
                                             <button type="button" class="help-btn" data-bs-toggle="popover"
                                                 data-bs-placement="right" data-bs-title="Auto-Cleanup Past Events"
-                                                data-bs-content="When enabled, past Calendarr events are automatically removed from Google Calendar at the end of each successful sync. Only events matching Calendarr naming patterns are removed — personal events are never affected.">
+                                                data-bs-content="When enabled, past Calendarr events are automatically removed from Google Calendar at the end of each successful sync. Only all-day events with titles like Calendarr's are removed, such as Show Name S01E02. An all-day event of your own with a title like that would be removed too.">
                                                 <i class="bi bi-question-circle"></i></button>
                                         </label>
                                     </div>
@@ -389,7 +389,7 @@
                             <i class="bi bi-pencil-square"></i> Event Naming Templates
                             <button type="button" class="help-btn ms-1" data-bs-toggle="popover"
                                 data-bs-placement="right" data-bs-title="Event Naming Templates" data-bs-html="true"
-                                data-bs-content="Customize how events appear in your Google Calendar.&lt;br&gt;&lt;br&gt;Available variables:&lt;br&gt;• &lt;code&gt;{title}&lt;/code&gt; — movie or show title&lt;br&gt;• &lt;code&gt;{season:02d}&lt;/code&gt; — season number (zero-padded)&lt;br&gt;• &lt;code&gt;{episode:02d}&lt;/code&gt; — episode number (zero-padded)&lt;br&gt;&lt;br&gt;&lt;strong&gt;Warning:&lt;/strong&gt; Changing templates after events already exist in your calendar will create duplicates. Run &lt;em&gt;Clean Up Past Events&lt;/em&gt; and then a fresh sync after changing.">
+                                data-bs-content="Customize how events appear in your Google Calendar.&lt;br&gt;&lt;br&gt;Available variables:&lt;br&gt;• &lt;code&gt;{title}&lt;/code&gt; — movie or show title&lt;br&gt;• &lt;code&gt;{season:02d}&lt;/code&gt; — season number (zero-padded)&lt;br&gt;• &lt;code&gt;{episode:02d}&lt;/code&gt; — episode number (zero-padded)&lt;br&gt;&lt;br&gt;&lt;strong&gt;Warning:&lt;/strong&gt; Events already on your calendar keep their old titles, so changing a template creates duplicates. &lt;em&gt;Before&lt;/em&gt; you change one, open the arrow next to &lt;em&gt;Clean Up Past Events&lt;/em&gt; on the dashboard and choose &lt;em&gt;All Events&lt;/em&gt;. Then change the template and run a sync.">
                                 <i class="bi bi-question-circle"></i></button>
                         </div>
                         <div class="card-body">

@@ -98,7 +98,7 @@ func recordSyncOutcome() {
 		return
 	}
 	o := loadSyncOutcome()
-	o.Failed = strings.Contains(s.LastRunStatus, "Error")
+	o.Failed = statusFailed(s.LastRunStatus)
 	if !o.Failed {
 		o.LastOK = s.LastRun
 	}

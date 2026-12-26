@@ -224,7 +224,7 @@ func fmtTime(t *time.Time, fallback string) string {
 }
 
 func statusDotClass(status string) string {
-	if strings.Contains(status, "Error") {
+	if statusFailed(status) {
 		return "dot-error"
 	}
 	if status == "Never run" {
@@ -457,6 +457,26 @@ func parseSettingsRequest(r *http.Request) error {
 
 // applySettingsForm copies the form into cfg. An error means nothing should be
 // saved: a bad port would stop the web page from opening at the next start.
+// setTemplate changes an event title template. It refuses one that Calendarr could
+// not recognise on the calendar later, because cleanup and ignored shows would
+// silently stop working. A template that did not change is always accepted.
+func setTemplate(current *string, value, name string) error {
+	value = strings.TrimSpace(value)
+	if value == *current || value == "" {
+		*current = value
+		return nil
+	}
+	if name == "TV Episode" {
+		if !strings.Contains(value, "{title}") || !episodeRe.MatchString(fmtEpisodeTitle(value, "Show", 1, 2)) {
+			return errors.New("The TV Episode template needs {title} and S{season:02d}E{episode:02d}. Without them, Calendarr could not find its own events later.")
+		}
+	} else if templateSuffix(value) == "" {
+		return fmt.Errorf("The %s template needs {title} followed by some text. Without it, Calendarr could not find its own events later.", name)
+	}
+	*current = value
+	return nil
+}
+
 func applySettingsForm(cfg *Config, r *http.Request) error {
 	port, interval := cfg.WebPort, cfg.RunIntervalHours
 	if v := strings.TrimSpace(r.FormValue("web_port")); v != "" {
@@ -504,7 +524,9 @@ func applySettingsForm(cfg *Config, r *http.Request) error {
 	cfg.SonarrAPIKey = strings.TrimSpace(r.FormValue("sonarr_api_key"))
 	cfg.SteamID = strings.TrimSpace(r.FormValue("steam_id"))
 	cfg.SteamAPIKey = ""
-	cfg.SteamTemplate = strings.TrimSpace(r.FormValue("steam_template"))
+	if err := setTemplate(&cfg.SteamTemplate, r.FormValue("steam_template"), "Steam"); err != nil {
+		return err
+	}
 	cfg.RadarrTrackTheater = r.FormValue("radarr_track_theater") != ""
 	cfg.RadarrTrackDigital = r.FormValue("radarr_track_digital") != ""
 	cfg.PushoverToken = strings.TrimSpace(r.FormValue("pushover_app_token"))
@@ -529,9 +551,20 @@ func applySettingsForm(cfg *Config, r *http.Request) error {
 			})
 		}
 	}
-	cfg.MovieTheaterTemplate = strings.TrimSpace(r.FormValue("movie_theater_template"))
-	cfg.MovieDigitalTemplate = strings.TrimSpace(r.FormValue("movie_digital_template"))
-	cfg.EpisodeTemplate = strings.TrimSpace(r.FormValue("episode_template"))
+	oldTheater, oldDigital := cfg.MovieTheaterTemplate, cfg.MovieDigitalTemplate
+	if err := setTemplate(&cfg.MovieTheaterTemplate, r.FormValue("movie_theater_template"), "Theater Release"); err != nil {
+		return err
+	}
+	if err := setTemplate(&cfg.MovieDigitalTemplate, r.FormValue("movie_digital_template"), "Digital Release"); err != nil {
+		return err
+	}
+	if cfg.MovieTheaterTemplate != "" && cfg.MovieTheaterTemplate == cfg.MovieDigitalTemplate &&
+		(cfg.MovieTheaterTemplate != oldTheater || cfg.MovieDigitalTemplate != oldDigital) {
+		return errors.New("The theater and digital templates must be different.")
+	}
+	if err := setTemplate(&cfg.EpisodeTemplate, r.FormValue("episode_template"), "TV Episode"); err != nil {
+		return err
+	}
 	fmt.Sscanf(r.FormValue("radarr_theater_day_offset"), "%d", &cfg.RadarrTheaterDayOffset)
 	fmt.Sscanf(r.FormValue("radarr_digital_day_offset"), "%d", &cfg.RadarrDigitalDayOffset)
 	fmt.Sscanf(r.FormValue("sonarr_day_offset"), "%d", &cfg.SonarrDayOffset)

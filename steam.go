@@ -481,7 +481,7 @@ func reconcileSteamWishlistEvents(cfg Config, calSvc *calendar.Service, calendar
 			continue
 		}
 		if !dryRun {
-			if err := calSvc.Events.Delete(calendarID, ev.Id).Do(); err != nil {
+			if err := deleteCalendarEvent(calSvc, calendarID, ev.Id); err != nil {
 				deleteErrs = append(deleteErrs, fmt.Errorf("delete %q: %w", ev.Summary, err))
 				kept = append(kept, ev)
 				continue
@@ -543,6 +543,8 @@ func syncSteam(cfg Config, calSvc *calendar.Service, targets []CalendarTarget,
 	detailClient := newSteamDetailHTTPClient()
 	cache := loadSteamAppDetailsCache()
 	rateLimitAborted := false
+	calendarErrs := 0
+	today := localToday()
 
 	for _, target := range targets {
 		if rateLimitAborted {
@@ -552,9 +554,10 @@ func syncSteam(cfg Config, calSvc *calendar.Service, targets []CalendarTarget,
 		existingEvents, listErr := listCalendarEvents(calSvc, target.ID)
 		if listErr != nil {
 			fmt.Fprintf(w, "[Steam] [ERROR] Failed to load existing events for %s: %v\n", target.ID, listErr)
+			calendarErrs++
 			continue
 		}
-		added, updated, removed, skippedComing, skippedVague, perGameErr := 0, 0, 0, 0, 0, 0
+		added, updated, removed, skippedComing, skippedVague, skippedReleased, perGameErr := 0, 0, 0, 0, 0, 0, 0
 
 		existingEvents, removedMessages, reconcileErr := reconcileSteamWishlistEvents(cfg, calSvc, target.ID, existingEvents, wishlist, dryRun)
 		for _, msg := range removedMessages {
@@ -564,6 +567,7 @@ func syncSteam(cfg Config, calSvc *calendar.Service, targets []CalendarTarget,
 		}
 		if reconcileErr != nil {
 			perGameErr++
+			calendarErrs++
 			fmt.Fprintf(w, "[Steam] [ERROR] Failed removing one or more stale wishlist events from %s: %v\n", target.ID, reconcileErr)
 		}
 		existingIndex := indexEventsBySummary(existingEvents)
@@ -621,6 +625,13 @@ func syncSteam(cfg Config, calSvc *calendar.Service, targets []CalendarTarget,
 
 			ev := allDayCalendarEvent(summary, description, dateStr, target.SteamColorID)
 			existing := existingIndex[summary]
+			if existing == nil && dateStr < today {
+				// Already released. Past cleanup would remove the event, and every
+				// sync would add it again.
+				skippedReleased++
+				time.Sleep(steamRequestDelay)
+				continue
+			}
 			if existing == nil {
 				msg := fmt.Sprintf("%s on %s%s", summary, dateStr, targetLabel(target, multi))
 				okWrite := dryRun
@@ -628,6 +639,7 @@ func syncSteam(cfg Config, calSvc *calendar.Service, targets []CalendarTarget,
 					inserted, insErr := calSvc.Events.Insert(target.ID, ev).Do()
 					if insErr != nil {
 						perGameErr++
+						calendarErrs++
 						fmt.Fprintf(w, "[Steam] [ERROR] Failed adding %s: %v\n", msg, insErr)
 						time.Sleep(steamRequestDelay)
 						continue
@@ -642,12 +654,13 @@ func syncSteam(cfg Config, calSvc *calendar.Service, targets []CalendarTarget,
 					result.Added = append(result.Added, msg)
 				}
 			} else if allDayEventNeedsUpdate(existing, dateStr, target.SteamColorID) {
-				msg := fmt.Sprintf("%s date changed to %s%s", summary, dateStr, targetLabel(target, multi))
+				msg := changeMessage(existing, summary, dateStr, targetLabel(target, multi))
 				okWrite := dryRun
 				if !dryRun {
 					updatedEv, upErr := calSvc.Events.Update(target.ID, existing.Id, ev).Do()
 					if upErr != nil {
 						perGameErr++
+						calendarErrs++
 						fmt.Fprintf(w, "[Steam] [ERROR] Failed updating %s: %v\n", msg, upErr)
 						time.Sleep(steamRequestDelay)
 						continue
@@ -665,12 +678,14 @@ func syncSteam(cfg Config, calSvc *calendar.Service, targets []CalendarTarget,
 			time.Sleep(steamRequestDelay)
 		}
 
-		fmt.Fprintf(w, "[Steam] %s — added %d, updated %d, removed %d, skipped (coming soon without exact date) %d, skipped (vague date) %d, errors %d\n",
-			target.ID, added, updated, removed, skippedComing, skippedVague, perGameErr)
+		fmt.Fprintf(w, "[Steam] %s — added %d, updated %d, removed %d, skipped (coming soon without exact date) %d, skipped (vague date) %d, skipped (already released) %d, errors %d\n",
+			target.ID, added, updated, removed, skippedComing, skippedVague, skippedReleased, perGameErr)
 	}
 	if err := saveSteamAppDetailsCache(cache); err != nil {
 		fmt.Fprintf(w, "[Steam] [WARN] Failed saving Steam metadata cache: %v\n", err)
 	}
-
+	if calendarErrs > 0 {
+		return false, fmt.Errorf("%d calendar change(s) failed, see the log", calendarErrs)
+	}
 	return false, nil
 }
