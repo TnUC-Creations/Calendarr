@@ -8,8 +8,8 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-// serviceName is the canonical Windows service name used for install, uninstall, and restart.
-const serviceName = "Calendarr"
+// selfUpdateSupported reports whether the About page can install updates itself.
+const selfUpdateSupported = true
 
 // calendarrService implements the Windows service Execute interface.
 type calendarrService struct{}
@@ -93,4 +93,15 @@ func uninstallService() error {
 	}
 	defer s.Close()
 	return s.Delete()
+}
+
+// requestRestart stops and starts the Windows service from a detached batch
+// file, because the service cannot restart itself.
+func requestRestart() error {
+	bat := dataPath("_restart.bat")
+	content := fmt.Sprintf("@echo off\r\ntimeout /t 5 /nobreak >nul\r\nnet stop \"%s\"\r\ntimeout /t 3 /nobreak >nul\r\nnet start \"%s\"\r\ndel /f /q \"%%~f0\"\r\n", serviceName, serviceName)
+	if err := os.WriteFile(bat, []byte(content), 0644); err != nil {
+		return fmt.Errorf("could not write restart script: %w", err)
+	}
+	return startDetached("cmd", "/c", "start", "", "/min", bat)
 }

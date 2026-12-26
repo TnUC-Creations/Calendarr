@@ -1,6 +1,9 @@
 package main
 
-import "syscall"
+import (
+	"os/exec"
+	"syscall"
+)
 
 // detachedSysProcAttr returns a SysProcAttr that creates the process completely
 // outside the Windows service's Job Object.
@@ -12,4 +15,12 @@ func detachedSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{
 		CreationFlags: 0x01000000 | 0x00000200 | 0x08000000,
 	}
+}
+
+// startDetached launches a command in a new independent window so NSSM's
+// child-process cleanup doesn't kill it when the service stops.
+func startDetached(name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	cmd.SysProcAttr = detachedSysProcAttr()
+	return cmd.Start()
 }

@@ -1,0 +1,33 @@
+[Unit]
+Description=Calendarr - Radarr and Sonarr release dates to Google Calendar
+Documentation=https://github.com/TnUC-Creations/Calendarr
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=calendarr
+Group=calendarr
+ExecStart=/opt/calendarr/calendarr --data /var/lib/calendarr
+StateDirectory=calendarr
+StateDirectoryMode=0700
+UMask=0077
+
+# Exit code 75 is Calendarr's Restart Service button. A normal stop stays stopped.
+Restart=on-failure
+RestartSec=3
+SuccessExitStatus=75
+RestartForceExitStatus=75
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

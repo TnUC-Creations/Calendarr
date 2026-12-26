@@ -304,7 +304,7 @@ func saveConfigLocked(cfg Config) error {
 	}
 	target := dataPath(configFile)
 	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, target); err != nil {

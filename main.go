@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -19,9 +18,13 @@ import (
 
 const (
 	appName    = "Calendarr"
-	appVersion = "1.13.2"
+	appVersion = "1.14.0"
 	appAuthor  = "TnUC Creations"
 	appCreated = "April 2026"
+
+	// serviceName is the service name shown in logs and used by the Windows
+	// service install, uninstall, restart, and update steps.
+	serviceName = "Calendarr"
 )
 
 // startTime is set once at launch and used to display uptime on the About page.
@@ -278,16 +281,6 @@ func backgroundScheduler() {
 	}
 }
 
-// ---- Windows: launch a detached grandchild process --------------------------
-
-// startDetached launches a command in a new independent window so NSSM's
-// child-process cleanup doesn't kill it when the service stops.
-func startDetached(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
-	cmd.SysProcAttr = detachedSysProcAttr()
-	return cmd.Start()
-}
-
 // ---- HTTP routes ------------------------------------------------------------
 
 func registerRoutes(mux *http.ServeMux) {
@@ -355,8 +348,8 @@ func registerRoutes(mux *http.ServeMux) {
 
 func main() {
 	// Parse CLI flags before any file I/O so dataDir is available immediately.
-	installFlag := flag.Bool("install", false, "Install Calendarr as a Windows service (requires Administrator)")
-	uninstallFlag := flag.Bool("uninstall", false, "Uninstall the Calendarr Windows service (requires Administrator)")
+	installFlag := flag.Bool("install", false, "Install Calendarr as a Windows service (Windows only, requires Administrator)")
+	uninstallFlag := flag.Bool("uninstall", false, "Uninstall the Calendarr Windows service (Windows only, requires Administrator)")
 	dataDirFlag := flag.String("data", "", "Data directory for config, logs, and history (default: current directory)")
 	flag.Parse()
 

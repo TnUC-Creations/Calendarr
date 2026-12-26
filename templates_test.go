@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -488,6 +489,31 @@ func TestAboutChangelogShowsFiveRecentVersions(t *testing.T) {
 	re := regexp.MustCompile(`>v\d+\.\d+\.\d+<`)
 	if got := len(re.FindAllString(parts[0], -1)); got != 5 {
 		t.Fatalf("visible changelog versions = %d, want 5", got)
+	}
+}
+
+func TestAboutOffersInstallOnlyWhereSelfUpdateWorks(t *testing.T) {
+	loadTemplates()
+	for _, selfUpdate := range []bool{true, false} {
+		var out bytes.Buffer
+		data := AboutData{
+			PageBase:   PageBase{CSRFToken: "test-token", CurrentPage: "about"},
+			Update:     UpdateState{Available: true, LatestVer: "9.9.9", ReleaseURL: "https://example.invalid/release"},
+			SelfUpdate: selfUpdate,
+		}
+		if err := pageTemplates["about"].ExecuteTemplate(&out, "layout", data); err != nil {
+			t.Fatal(err)
+		}
+		html := out.String()
+		if got := strings.Contains(html, "Install v9.9.9"); got != selfUpdate {
+			t.Fatalf("SelfUpdate=%t: install button shown = %t", selfUpdate, got)
+		}
+		if !strings.Contains(html, "Release Notes") {
+			t.Fatalf("SelfUpdate=%t: release notes link missing", selfUpdate)
+		}
+		if want := fmt.Sprintf("const canSelfUpdate = %t", selfUpdate); !strings.Contains(strings.Join(strings.Fields(html), " "), want) {
+			t.Fatalf("SelfUpdate=%t: page script missing %q", selfUpdate, want)
+		}
 	}
 }
 

@@ -17,6 +17,9 @@ history.json
 *.exe
 *.exe.sha256
 *.exe.sig
+calendarr-linux-amd64
+calendarr-linux-amd64.sha256
+calendarr-linux-amd64.sig
 
 # ---- Local scripts & build config ----
 *.bat

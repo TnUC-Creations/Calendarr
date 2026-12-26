@@ -573,14 +573,7 @@ func apiRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adminLog("Service restart initiated", serviceName)
-	bat := dataPath("_restart.bat")
-	content := fmt.Sprintf("@echo off\r\ntimeout /t 5 /nobreak >nul\r\nnet stop \"%s\"\r\ntimeout /t 3 /nobreak >nul\r\nnet start \"%s\"\r\ndel /f /q \"%%~f0\"\r\n", serviceName, serviceName)
-	if err := os.WriteFile(bat, []byte(content), 0644); err != nil {
-		finishOperation(op.ID)
-		jsonOK(w, map[string]interface{}{"ok": false, "message": fmt.Sprintf("Failed to write restart script: %v", err)})
-		return
-	}
-	if err := startDetached("cmd", "/c", "start", "", "/min", bat); err != nil {
+	if err := requestRestart(); err != nil {
 		finishOperation(op.ID)
 		jsonOK(w, map[string]interface{}{"ok": false, "message": fmt.Sprintf("Restart failed: %v", err)})
 		return

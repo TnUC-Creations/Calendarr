@@ -3,7 +3,8 @@ param(
     [string]$SigningKeyFile = "release_signing_private_key.txt",
     [switch]$GenerateSigningKey,
     [switch]$SkipTests,
-    [switch]$BuildInstaller
+    [switch]$BuildInstaller,
+    [switch]$BuildLinux
 )
 
 $ErrorActionPreference = "Stop"
@@ -15,6 +16,7 @@ $checksumPath = Join-Path $repoRoot "calendarr.exe.sha256"
 $signaturePath = Join-Path $repoRoot "calendarr.exe.sig"
 $secretPath = Join-Path $repoRoot $SecretFile
 $signingKeyPath = Join-Path $repoRoot $SigningKeyFile
+$linuxPath = Join-Path $repoRoot "calendarr-linux-amd64"
 $installerScriptPath = Join-Path $repoRoot "calendarr.iss"
 $placeholder = "REPLACE_WITH_RELEASE_GOOGLE_CLIENT_SECRET"
 
@@ -63,6 +65,22 @@ try {
             Set-Content -LiteralPath $checksumPath -NoNewline
         go run ./tools/release_signer -key $signingKeyPath -in $exePath -out $signaturePath
 
+        if ($BuildLinux) {
+            Remove-Item -LiteralPath $linuxPath, "$linuxPath.sha256", "$linuxPath.sig" -Force -ErrorAction SilentlyContinue
+            $env:GOOS = "linux"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
+            try {
+                go build -trimpath -o $linuxPath .
+                if ($LASTEXITCODE -ne 0) { throw "Linux build failed." }
+            }
+            finally {
+                Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
+            }
+            $linuxHash = (Get-FileHash -Algorithm SHA256 $linuxPath).Hash.ToLower()
+            Set-Content -LiteralPath "$linuxPath.sha256" -Value "$linuxHash  calendarr-linux-amd64" -NoNewline
+            go run ./tools/release_signer -key $signingKeyPath -in $linuxPath -out "$linuxPath.sig"
+            if ($LASTEXITCODE -ne 0) { throw "Signing the Linux build failed." }
+        }
+
         if ($BuildInstaller) {
             $iscc = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
             $isccPath = if ($iscc) { $iscc.Source } else { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
@@ -89,4 +107,7 @@ if ($BuildInstaller) {
     Write-Host "Built calendarr.exe, calendarr.exe.sha256, calendarr.exe.sig, and the installer."
 } else {
     Write-Host "Built calendarr.exe, calendarr.exe.sha256, and calendarr.exe.sig."
+}
+if ($BuildLinux) {
+    Write-Host "Built calendarr-linux-amd64, calendarr-linux-amd64.sha256, and calendarr-linux-amd64.sig."
 }

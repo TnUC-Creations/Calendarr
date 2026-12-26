@@ -200,6 +200,7 @@ type AboutData struct {
 	Deps         AboutDeps
 	Config       Config
 	Update       UpdateState
+	SelfUpdate   bool
 }
 
 // ---- Helpers ----------------------------------------------------------------
@@ -625,8 +626,9 @@ func handleAbout(w http.ResponseWriter, r *http.Request) {
 			GoAPI:  depVersion("google.golang.org/api"),
 			OAuth2: depVersion("golang.org/x/oauth2"),
 		},
-		Config: cfg,
-		Update: getUpdateState(),
+		Config:     cfg,
+		Update:     getUpdateState(),
+		SelfUpdate: selfUpdateSupported,
 	})
 }
 

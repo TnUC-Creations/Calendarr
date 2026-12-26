@@ -1,6 +1,6 @@
 # Calendarr
 
-Calendarr syncs upcoming movie and TV release dates from Radarr and Sonarr into Google Calendar. It runs as a Windows service, includes a local web dashboard, and keeps your calendar updated with theater releases, digital releases, and upcoming episodes.
+Calendarr syncs upcoming movie and TV release dates from Radarr and Sonarr into Google Calendar. It runs as a service on Windows or Linux, includes a local web dashboard, and keeps your calendar updated with theater releases, digital releases, and upcoming episodes.
 
 I originally made a small Python script years ago to solve this for my own setup. Over time I tuned it, tweaked it, and kept adding small fixes as my media automation stack changed. With the tools available today, I was able to turn that old script into a full Windows app that I hope can help the wider media automation community.
 
@@ -9,7 +9,7 @@ I originally made a small Python script years ago to solve this for my own setup
 - Sync Radarr movie theater release dates to Google Calendar.
 - Sync Radarr digital or physical release dates to Google Calendar.
 - Sync Sonarr upcoming episodes to Google Calendar.
-- Runs quietly as a Windows service.
+- Runs quietly as a Windows service or a Linux systemd service.
 - Local web UI for settings, logs, history, ignored shows, preview changes, cleanup, and updates.
 - Google OAuth support with selectable calendars.
 - Optional Pushover notifications for added, updated, deleted, failed sync, or available update events.
@@ -19,7 +19,7 @@ I originally made a small Python script years ago to solve this for my own setup
 
 ## Requirements
 
-- Windows
+- Windows, or 64-bit Linux with systemd 248 or newer
 - Radarr and/or Sonarr
 - Google account with Calendar access
 - API keys from Radarr and Sonarr
@@ -71,6 +71,30 @@ Calendarr is designed to run as a Windows service. The installer handles normal 
 calendarr.exe --install --data "C:\ProgramData\Calendarr"
 calendarr.exe --uninstall
 ```
+
+## Running on Linux
+
+Calendarr is a single program with its web pages built in. These steps run it as its own user with systemd:
+
+```bash
+sudo useradd --system --home-dir /var/lib/calendarr --shell /usr/sbin/nologin calendarr
+sudo install -D -m 755 calendarr-linux-amd64 /opt/calendarr/calendarr
+sudo install -m 644 packaging/linux/calendarr.service /etc/systemd/system/calendarr.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now calendarr
+```
+
+Settings and logs live in `/var/lib/calendarr`, readable only by the `calendarr` user.
+
+If the server has no desktop, open an SSH tunnel from your own computer, then browse to `http://localhost:5000`. The tunnel also lets you connect Google Calendar, because Google sends you back to `localhost`:
+
+```bash
+ssh -L 5000:127.0.0.1:5000 you@your-server
+```
+
+**Moving from Windows:** stop the Windows service, then copy `config.json`, `history.json`, `ignored_shows.json`, and `ignored_shows_prev.json` from `C:\ProgramData\Calendarr` before the first start. Don't let two copies sync to the same calendar. Calendarr finds its events by title, so keep the same event templates.
+
+On Linux, the About page tells you when a new version is out, but you replace the program yourself.
 
 ## Data and Logs
 
@@ -127,6 +151,12 @@ Installer release build:
 .\build_release.ps1 -BuildInstaller
 ```
 
+Linux build, made alongside the Windows one:
+
+```powershell
+.\build_release.ps1 -BuildLinux
+```
+
 The installer build uses Inno Setup and produces `calendarr-setup-<version>.exe`. It includes the Calendarr icon, branded setup artwork, and an optional desktop shortcut checkbox. Normal in-app updater releases need `calendarr.exe`, `calendarr.exe.sha256`, and `calendarr.exe.sig`.
 
 For development builds that do not need embedded OAuth:
@@ -146,7 +176,7 @@ go run github.com/akavel/rsrc@latest -ico installer\calendarr.ico -o rsrc_window
 Bug reports and feature requests are welcome through GitHub Issues. Please include:
 
 - Calendarr version
-- Windows version
+- Windows or Linux version
 - Radarr or Sonarr version if relevant
 - A clear description of what happened
 - Relevant log lines with secrets removed
@@ -155,7 +185,7 @@ Pull requests should keep changes focused, include testing notes, and avoid comm
 
 ## Project Status
 
-Calendarr is currently focused on Windows service support. Planned ideas include multi-calendar improvements, deeper event customization, a first-time setup wizard, and Linux support later.
+Calendarr runs on Windows and Linux. Planned ideas include multi-calendar improvements, deeper event customization, and a first-time setup wizard.
 
 ## Support
 

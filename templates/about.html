@@ -289,9 +289,11 @@
                     <a href="{{.Update.ReleaseURL}}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">
                         <i class="bi bi-journal-text"></i> Release Notes
                     </a>
+                    {{if .SelfUpdate}}
                     <button class="btn btn-sm btn-primary" onclick="applyUpdate(this)">
                         <i class="bi bi-download"></i> Download &amp; Install v{{.Update.LatestVer}}
                     </button>
+                    {{end}}
                 </div>
                 {{else if and .Update.Available .Update.ReleaseURL}}
                 <div class="d-flex gap-2 flex-wrap">
@@ -312,6 +314,16 @@
 <div class="card mt-4">
     <div class="card-header"><i class="bi bi-card-list"></i> Changelog</div>
     <div class="card-body p-0">
+        <div class="p-3 border-bottom" style="border-color:var(--border) !important;">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="badge bg-primary px-2">v1.14.0</span>
+                <span class="text-muted" style="font-size:0.8rem;">December 2026</span>
+            </div>
+            <ul class="mb-0 ps-3" style="font-size:0.88rem; color:var(--text);">
+                <li>Calendarr now runs on Linux as a systemd service, from the same code as the Windows version.</li>
+                <li>On Linux, the About page tells you when a new version is out, but you install it yourself.</li>
+            </ul>
+        </div>
         <div class="p-3 border-bottom" style="border-color:var(--border) !important;">
             <div class="d-flex align-items-center gap-2 mb-2">
                 <span class="badge bg-primary px-2">v1.13.2</span>
@@ -356,9 +368,15 @@
                 <li>In-app updates now report the failed step and preserve recovery files when service restart or file replacement fails.</li>
             </ul>
         </div>
+        <div class="p-2 text-center" style="border-top:1px solid var(--border);">
+            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#older-changelog" aria-expanded="false" id="older-changelog-btn">
+                <i class="bi bi-chevron-down me-1"></i>Show older versions
+            </button>
+        </div>
+        <div class="collapse" id="older-changelog">
         <div class="p-3 border-bottom" style="border-color:var(--border) !important;">
             <div class="d-flex align-items-center gap-2 mb-2">
-                <span class="badge bg-primary px-2">v1.11.3</span>
+                <span class="badge bg-secondary px-2">v1.11.3</span>
                 <span class="text-muted" style="font-size:0.8rem;">May 2026</span>
             </div>
             <ul class="mb-0 ps-3" style="font-size:0.88rem; color:var(--text);">
@@ -369,12 +387,6 @@
                 <li>Fixed alignment of the General settings fields.</li>
             </ul>
         </div>
-        <div class="p-2 text-center" style="border-top:1px solid var(--border);">
-            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#older-changelog" aria-expanded="false" id="older-changelog-btn">
-                <i class="bi bi-chevron-down me-1"></i>Show older versions
-            </button>
-        </div>
-        <div class="collapse" id="older-changelog">
         <div class="p-3 border-bottom" style="border-color:var(--border) !important;">
             <div class="d-flex align-items-center gap-2 mb-2">
                 <span class="badge bg-secondary px-2">v1.11.2</span>
@@ -1006,6 +1018,8 @@ function checkNow(btn) {
         });
 }
 
+const canSelfUpdate = {{.SelfUpdate}};
+
 function applyUpdate(btn) {
     if (!confirm('Download and install the update? The service will restart automatically.')) return;
     const orig = btn.innerHTML;
@@ -1049,7 +1063,7 @@ function updateUI(d) {
         actionsEl.innerHTML =
             '<div class="d-flex gap-2 flex-wrap">' +
             (d.release_url ? '<a href="' + d.release_url + '" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="bi bi-journal-text"></i> Release Notes</a>' : '') +
-            '<button class="btn btn-sm btn-primary" onclick="applyUpdate(this)"><i class="bi bi-download"></i> Download &amp; Install v' + d.latest_ver + '</button>' +
+            (canSelfUpdate ? '<button class="btn btn-sm btn-primary" onclick="applyUpdate(this)"><i class="bi bi-download"></i> Download &amp; Install v' + d.latest_ver + '</button>' : '') +
             '</div>' +
             '<button class="btn btn-sm btn-outline-secondary" onclick="checkNow(this)"><i class="bi bi-arrow-clockwise"></i> Check Now</button>';
     } else if (d.error) {
