@@ -156,3 +156,30 @@ func TestABlankPortOrIntervalIsNotCalledSaved(t *testing.T) {
 		t.Errorf("a form without those fields: %v", body)
 	}
 }
+
+// The save bar used to say "Saved" right under the banner that said otherwise.
+func TestARefusedSaveDoesNotReloadAsSaved(t *testing.T) {
+	startWithPassword(t, "")
+	show := func(category string) string {
+		req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+		cookie := httptest.NewRecorder()
+		setFlash(cookie, category, "The reason")
+		req.AddCookie(cookie.Result().Cookies()[0])
+		rec := httptest.NewRecorder()
+		handleSettings(rec, req)
+		body := rec.Body.String()
+		if !strings.Contains(body, "The reason") {
+			t.Fatalf("no %s banner", category)
+		}
+		_, rest, _ := strings.Cut(body, `id="settings-save-status"`)
+		_, rest, _ = strings.Cut(rest, ">")
+		text, _, _ := strings.Cut(rest, "<")
+		return text
+	}
+	if got := show("danger"); got != "" {
+		t.Errorf("after a refused save the bar says %q", got)
+	}
+	if got := show("success"); got != "Saved" {
+		t.Errorf("after a good save the bar says %q", got)
+	}
+}

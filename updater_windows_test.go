@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -48,6 +49,10 @@ func init() {
 	case "sc":
 		s, _ := os.ReadFile(state)
 		fmt.Printf("        STATE              : 4  %s\n", s)
+	case "ping":
+		if os.Getenv("CALENDARR_TEST_PING_WAITS") != "" {
+			time.Sleep(300 * time.Millisecond)
+		}
 	case "calendarr-update":
 		fmt.Println(os.Getenv("CALENDARR_TEST_VERSION"))
 		if os.Getenv("CALENDARR_TEST_VERSION") == "" {
@@ -197,11 +202,11 @@ func TestSwapWorksWhileTheOldVersionRunsAndCanBeUndone(t *testing.T) {
 	}
 	_ = os.WriteFile(exe, system, 0755)
 	_ = os.WriteFile(update, []byte("NEW"), 0755)
-	proc, err := os.StartProcess(exe, []string{exe, "127.0.0.1", "-n", "30"}, &os.ProcAttr{})
-	if err != nil {
-		t.Skip(err)
+	proc := exec.Command(exe, "127.0.0.1", "-n", "30")
+	if err := proc.Start(); err != nil {
+		t.Fatal(err)
 	}
-	defer func() { _ = proc.Kill(); _, _ = proc.Wait() }()
+	defer func() { _ = proc.Process.Kill(); _ = proc.Wait() }()
 	undo, err := swapExecutable(exe, update)
 	if err != nil {
 		t.Fatal(err)
@@ -242,5 +247,57 @@ func TestFailedLaunchLeavesNoScript(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, "_restart.bat")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatal("the script was left behind")
+	}
+}
+
+// Windows inspects a program for a moment after it stops. That used to be enough
+// to leave the broken version in place.
+func TestRollBackWaitsForAFileThatIsBrieflyInUse(t *testing.T) {
+	fake := fakeService(t)
+	t.Setenv("CALENDARR_TEST_PING_WAITS", "1")
+	dir := t.TempDir()
+	exe, update := filepath.Join(dir, "calendarr.exe"), filepath.Join(dir, "calendarr-update.exe")
+	_ = os.WriteFile(exe, []byte("OLD"), 0755)
+	_ = os.WriteFile(update, []byte("WONT-START"), 0755)
+	if _, err := swapExecutable(exe, update); err != nil {
+		t.Fatal(err)
+	}
+	release := holdOpen(t, exe)
+	if err := runDetachedScript(dir, "_update.bat", updateScript,
+		"CALENDARR_EXE="+exe, "CALENDARR_LOG="+filepath.Join(dir, updateLogFile), "CALENDARR_SERVICE=CalendarrTestOnly"); err != nil {
+		release()
+		t.Fatal(err)
+	}
+	// Let go only after the first attempt: the second stop comes right before it.
+	for i := 0; i < 300; i++ {
+		calls, _ := os.ReadFile(filepath.Join(fake, "calls.txt"))
+		if strings.Count(string(calls), "stop") == 2 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(time.Second)
+	release()
+	waitGone(t, filepath.Join(dir, "_update.bat"))
+	calls, _ := os.ReadFile(filepath.Join(fake, "calls.txt"))
+	if got, _ := os.ReadFile(exe); string(got) != "OLD" || !strings.HasSuffix(strings.TrimSpace(string(calls)), "start OLD") {
+		t.Fatalf("calendarr.exe is %q after:\n%s", got, calls)
+	}
+}
+
+func TestSwapWaitsForAFileThatIsBrieflyInUse(t *testing.T) {
+	for _, locked := range []string{"calendarr.exe", "calendarr-update.exe"} {
+		dir := t.TempDir()
+		exe, update := filepath.Join(dir, "calendarr.exe"), filepath.Join(dir, "calendarr-update.exe")
+		_ = os.WriteFile(exe, []byte("OLD"), 0755)
+		_ = os.WriteFile(update, []byte("NEW"), 0755)
+		release := holdOpen(t, filepath.Join(dir, locked))
+		time.AfterFunc(700*time.Millisecond, release)
+		if _, err := swapExecutable(exe, update); err != nil {
+			t.Fatalf("%s: %v", locked, err)
+		}
+		if got, _ := os.ReadFile(exe); string(got) != "NEW" {
+			t.Fatalf("%s: calendarr.exe is %q", locked, got)
+		}
 	}
 }

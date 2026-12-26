@@ -143,19 +143,30 @@ func swapExecutable(exePath, updatePath string) (undo func(), err error) {
 	if err := os.Remove(oldPath); err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("the previous update is still waiting for a restart, so restart the service first: %w", err)
 	}
-	if err := os.Rename(exePath, oldPath); err != nil {
+	if err := renameWhenFree(exePath, oldPath); err != nil {
 		return nil, fmt.Errorf("cannot replace calendarr.exe: %w", err)
 	}
-	if err := os.Rename(updatePath, exePath); err != nil {
-		if back := os.Rename(oldPath, exePath); back != nil {
+	if err := renameWhenFree(updatePath, exePath); err != nil {
+		if back := renameWhenFree(oldPath, exePath); back != nil {
 			return nil, fmt.Errorf("cannot install the new version (%v), and calendarr.exe is now named calendarr.exe.old: %w", err, back)
 		}
 		return nil, fmt.Errorf("cannot install the new version: %w", err)
 	}
 	return func() {
 		_ = os.Remove(exePath)
-		_ = os.Rename(oldPath, exePath)
+		_ = renameWhenFree(oldPath, exePath)
 	}, nil
+}
+
+// renameWhenFree retries for three seconds. Windows and virus scanners open a
+// program for a moment after it was written, run or stopped.
+func renameWhenFree(from, to string) error {
+	err := os.Rename(from, to)
+	for i := 0; err != nil && !os.IsNotExist(err) && i < 10; i++ {
+		time.Sleep(300 * time.Millisecond)
+		err = os.Rename(from, to)
+	}
+	return err
 }
 
 // updateScript restarts the service on the new exe, and puts the old one back if
@@ -183,8 +194,18 @@ goto end
 :roll_back
 echo [%TIME%] ERROR: The new version did not stay running. Putting the previous version back. >> "%CALENDARR_LOG%"
 net stop "%CALENDARR_SERVICE%" >nul 2>&1
+set CALENDARR_TRIES=0
+:put_back
 move /y "%CALENDARR_EXE%" "%CALENDARR_EXE%.failed" >nul 2>&1
-move /y "%CALENDARR_EXE%.old" "%CALENDARR_EXE%" >> "%CALENDARR_LOG%" 2>&1
+move /y "%CALENDARR_EXE%.old" "%CALENDARR_EXE%" >nul 2>&1
+if not exist "%CALENDARR_EXE%.old" goto start_previous
+set /a CALENDARR_TRIES+=1 >nul
+if %CALENDARR_TRIES% geq 15 goto still_in_use
+ping 127.0.0.1 -n 3 >nul 2>&1
+goto put_back
+:still_in_use
+echo [%TIME%] ERROR: calendarr.exe is in use, so the previous version is still named calendarr.exe.old. >> "%CALENDARR_LOG%"
+:start_previous
 net start "%CALENDARR_SERVICE%" >> "%CALENDARR_LOG%" 2>&1
 if errorlevel 1 echo [%TIME%] ERROR: The previous version did not start either. >> "%CALENDARR_LOG%"
 :end

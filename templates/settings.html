@@ -12,7 +12,7 @@
         <button type="submit" class="btn btn-primary px-4" id="save-btn-top">
             <i class="bi bi-save-fill"></i> Save Settings
         </button>
-        <span id="settings-save-status" class="text-muted ms-2" style="font-size:0.85rem;">Saved</span>
+        <span id="settings-save-status" class="text-muted ms-2" style="font-size:0.85rem;">{{if and .Flash (eq .Flash.Category "danger")}}{{else}}Saved{{end}}</span>
     </div>
 
     <ul class="nav nav-tabs mb-0" id="settings-tabs" role="tablist">

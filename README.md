@@ -144,6 +144,8 @@ The checksum file must match the exact `calendarr.exe` uploaded to the same rele
 
 The new version is put in place before the service restarts. If it doesn't stay running, the updater puts the previous version back. The result is in the daily log.
 
+Updating from v1.13.2 or older can leave Calendarr stopped on the old version, because Windows sometimes still has the program file open. If the page doesn't come back after a minute, start the Calendarr service and install the update again.
+
 ## Building from Source
 
 Calendarr is written in Go.
