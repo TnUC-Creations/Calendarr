@@ -108,6 +108,10 @@ var (
 	oauthStates   = map[string]time.Time{}
 	oauthStatesMu sync.Mutex
 	activeWebPort int
+
+	// activeBindAddress is the address the page is really open on. The saved
+	// setting can differ until the next restart.
+	activeBindAddress string
 )
 
 func newOAuthState() (string, error) {
@@ -168,9 +172,25 @@ func requestFromLocalhost(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// returnsSignedIn reports whether the browser will still be signed in when Google
+// sends it back. It comes back to localhost, and a sign-in at any other address,
+// even 127.0.0.1, does not count there.
+func returnsSignedIn(r *http.Request) bool {
+	if strings.EqualFold("http://"+r.Host, callbackBaseURL()) {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = r.Host
+	}
+	cfg, err := loadConfig()
+	ip := net.ParseIP(host)
+	return err == nil && cfg.WebUIPasswordHash == "" && ip != nil && ip.IsLoopback()
+}
+
 // handleOAuthStart redirects the browser to Google's consent screen.
 func handleOAuthStart(w http.ResponseWriter, r *http.Request) {
-	if !requestFromLocalhost(r) {
+	if !requestFromLocalhost(r) || !returnsSignedIn(r) {
 		setFlash(w, "danger", "Google Calendar must be connected from a browser on the Calendarr server. Open "+callbackBaseURL()+" on that computer and try again.")
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return

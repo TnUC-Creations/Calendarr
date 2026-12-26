@@ -13,21 +13,28 @@ type HistoryEntry struct {
 	Message   string `json:"message"`
 }
 
-// historyMu serializes load-modify-save sequences against history.json.
-// Plain reads via loadHistory do not acquire it — atomic rename in
-// saveHistoryLocked guarantees readers see the old or new file, never partial.
+// historyMu serializes load-modify-save sequences against history.json. Plain
+// reads via loadHistory do not need it.
 var historyMu sync.Mutex
 
 func loadHistory() []HistoryEntry {
-	data, err := os.ReadFile(dataPath(historyFile))
+	entries, _ := readHistory()
+	return entries
+}
+
+func readHistory() ([]HistoryEntry, error) {
+	data, err := readDataFile(historyFile)
 	if err != nil {
-		return nil
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var entries []HistoryEntry
 	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil
+		return nil, err
 	}
-	return entries
+	return entries, nil
 }
 
 // saveHistory writes the entries atomically. Acquires historyMu so concurrent
@@ -44,16 +51,7 @@ func saveHistoryLocked(entries []HistoryEntry) error {
 	if err != nil {
 		return err
 	}
-	target := dataPath(historyFile)
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeDataFile(historyFile, data)
 }
 
 // appendHistory adds entries and caps the total per the configured MaxHistoryEntries.
@@ -62,7 +60,15 @@ func saveHistoryLocked(entries []HistoryEntry) error {
 func appendHistory(newEntries []HistoryEntry) {
 	historyMu.Lock()
 	defer historyMu.Unlock()
-	existing := loadHistory()
+	existing, err := readHistory()
+	if err != nil {
+		// Never write over a history that couldn't be read. Keep it aside.
+		if moveErr := os.Rename(dataPath(historyFile), dataPath(historyFile+".damaged")); moveErr != nil {
+			appLog("[History] history.json can't be read (%v) or moved (%v), so new entries are not saved.", err, moveErr)
+			return
+		}
+		appLog("[History] history.json can't be read (%v). It was kept as history.json.damaged, and a new one was started.", err)
+	}
 	existing = append(existing, newEntries...)
 	cap := 2000
 	if cfg, err := loadConfig(); err == nil && cfg.MaxHistoryEntries > 0 {

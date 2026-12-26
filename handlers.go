@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -171,7 +172,7 @@ type SettingsData struct {
 
 type IgnoredData struct {
 	PageBase
-	Shows []string
+	Shows   []string
 	Version string
 }
 
@@ -727,7 +728,7 @@ func handleBackup(w http.ResponseWriter, r *http.Request) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 
-	configData, err := os.ReadFile(dataPath(configFile))
+	configData, err := readDataFile(configFile)
 	if err != nil {
 		http.Error(w, "Could not read config file.", http.StatusInternalServerError)
 		return
@@ -735,7 +736,7 @@ func handleBackup(w http.ResponseWriter, r *http.Request) {
 	cfgEntry, _ := zw.Create("config.json")
 	cfgEntry.Write(configData)
 
-	ignoredData, err := os.ReadFile(dataPath(ignoredFile))
+	ignoredData, err := readDataFile(ignoredFile)
 	if err != nil {
 		ignoredData = []byte("[]")
 	}
@@ -748,6 +749,21 @@ func handleBackup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+zipName+`"`)
 	w.Write(buf.Bytes())
+}
+
+// readZipFile reads one file from a backup. A small zip can unpack to a huge
+// file, so this stops at the upload limit.
+func readZipFile(f *zip.File) ([]byte, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, maxRestoreBodyBytes+1))
+	if err == nil && int64(len(data)) > maxRestoreBodyBytes {
+		err = errors.New("it is too large")
+	}
+	return data, err
 }
 
 func handleRestore(w http.ResponseWriter, r *http.Request) {
@@ -792,24 +808,16 @@ func handleRestore(w http.ResponseWriter, r *http.Request) {
 	for _, f := range zr.File {
 		switch f.Name {
 		case "config.json":
-			rc, err := f.Open()
-			if err != nil {
-				setFlash(w, "danger", "Could not read config.json from backup.")
-				http.Redirect(w, r, "/settings", http.StatusSeeOther)
-				return
-			}
-			configBytes, err = io.ReadAll(rc)
-			rc.Close()
-			if err != nil {
-				setFlash(w, "danger", "Could not read config.json from backup.")
+			if configBytes, err = readZipFile(f); err != nil {
+				setFlash(w, "danger", "Could not read config.json from backup: "+err.Error())
 				http.Redirect(w, r, "/settings", http.StatusSeeOther)
 				return
 			}
 		case "ignored_shows.json":
-			rc, err := f.Open()
-			if err == nil {
-				ignoredBytes, _ = io.ReadAll(rc)
-				rc.Close()
+			if ignoredBytes, err = readZipFile(f); err != nil {
+				setFlash(w, "danger", "Could not read ignored_shows.json from backup: "+err.Error())
+				http.Redirect(w, r, "/settings", http.StatusSeeOther)
+				return
 			}
 		}
 	}
@@ -828,14 +836,16 @@ func handleRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	normalizeLoadedConfig(&cfg)
 	applyBindAddressOverride(&cfg)
-	hasCalendar := strings.TrimSpace(cfg.CalendarID) != "" || len(cfg.CalendarTargets) > 0
-	if cfg.RadarrAPIKey == "" && cfg.SonarrAPIKey == "" && !hasCalendar {
-		setFlash(w, "danger", "Invalid backup — missing required fields.")
+	// Every Calendarr backup has these keys, even when they are empty.
+	var keys map[string]json.RawMessage
+	_ = json.Unmarshal(configBytes, &keys)
+	if keys["radarr_api_key"] == nil && keys["sonarr_api_key"] == nil {
+		setFlash(w, "danger", "That config.json is not from a Calendarr backup, so nothing was changed.")
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return
 	}
-	if cfg.WebBindAddress == "0.0.0.0" && strings.TrimSpace(cfg.WebUIPasswordHash) == "" {
-		setFlash(w, "danger", "Backup would enable LAN access without a Web UI password — refusing to restore.")
+	if openToNetwork(cfg) && strings.TrimSpace(cfg.WebUIPasswordHash) == "" {
+		setFlash(w, "danger", "This backup has no Web UI password, and the page is open to your network, so nothing was changed. Switch to Local only and restart Calendarr first.")
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return
 	}
@@ -857,13 +867,21 @@ func handleRestore(w http.ResponseWriter, r *http.Request) {
 		safeIgnored = safe
 	}
 
+	if previous, err := readDataFile(configFile); err == nil {
+		err = writeDataFile(configFile+".bak", previous)
+		if err != nil {
+			setFlash(w, "danger", "Could not keep a copy of the current settings, so nothing was changed: "+err.Error())
+			http.Redirect(w, r, "/settings", http.StatusSeeOther)
+			return
+		}
+	}
 	if err := saveConfig(cfg); err != nil {
 		setFlash(w, "danger", "Could not save restored config: "+err.Error())
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return
 	}
 	if safeIgnored != nil {
-		if err := os.WriteFile(dataPath(cfg.IgnoredShowsFile), safeIgnored, 0644); err != nil {
+		if err := writeDataFile(cfg.IgnoredShowsFile, safeIgnored); err != nil {
 			logEvent("[UI] Settings restored but ignored shows restore failed: " + err.Error())
 			setFlash(w, "warning", "Settings restored, but ignored shows could not be restored: "+err.Error())
 			http.Redirect(w, r, "/settings", http.StatusSeeOther)
@@ -872,7 +890,11 @@ func handleRestore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logEvent("[UI] Settings restored from backup")
-	setFlash(w, "success", "Settings restored successfully!")
+	msg := "Settings restored. The previous settings were kept as config.json.bak in the data folder."
+	if (activeWebPort != 0 && cfg.WebPort != activeWebPort) || (activeBindAddress != "" && listenAddress(cfg) != activeBindAddress) {
+		msg += " Restart Calendarr to use the restored port and address."
+	}
+	setFlash(w, "success", msg)
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -912,8 +934,18 @@ func renderLogin(w http.ResponseWriter, setupMode, remember bool, errMsg string)
 }
 
 func handleLogin(w http.ResponseWriter, r *http.Request) {
-	cfg, _ := loadConfig()
+	cfg, err := loadConfig()
+	if err != nil {
+		refuseWithoutSettings(w, r, err)
+		return
+	}
 	setupMode := cfg.WebUIPasswordHash == ""
+	if setupMode && activeBindAddress == "0.0.0.0" {
+		// The first visitor on the network could otherwise choose the password.
+		// A restart without a password opens the page on this computer only.
+		http.Error(w, "The Web UI password is missing, so this page is closed. Restart Calendarr, then set a password from a browser on the server itself.", http.StatusServiceUnavailable)
+		return
+	}
 
 	if r.Method != http.MethodPost {
 		// Already logged in — bounce to dashboard.
@@ -952,6 +984,9 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := mutateConfig(func(c *Config) error {
+			if c.WebUIPasswordHash != "" {
+				return errors.New("a password was just set from another browser. Reload this page and sign in with it.")
+			}
 			c.WebUIPasswordHash = hash
 			return nil
 		}); err != nil {
@@ -965,7 +1000,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if wait := authThrottleDelay(r.RemoteAddr); wait > 0 {
+	if wait := beginLoginAttempt(r.RemoteAddr); wait > 0 {
 		appLog("[Auth] Login throttled from %s", r.RemoteAddr)
 		renderLogin(w, false, remember, fmt.Sprintf("Too many failed attempts. Try again in %s.", wait))
 		return
@@ -973,9 +1008,8 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	pass := r.FormValue("password")
 	if !checkPassword(cfg.WebUIPasswordHash, pass) {
-		wait := recordLoginFailure(r.RemoteAddr)
 		appLog("[Auth] Failed login from %s", r.RemoteAddr)
-		if wait > 0 {
+		if wait := authThrottleDelay(r.RemoteAddr); wait > 0 {
 			renderLogin(w, false, remember, fmt.Sprintf("Too many failed attempts. Try again in %s.", wait))
 			return
 		}

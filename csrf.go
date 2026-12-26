@@ -39,14 +39,21 @@ func csrfMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// Parsing a form reads all of it, so the limit has to be in place first.
+		limit := maxFormBodyBytes
+		if r.URL.Path == "/restore" {
+			limit = maxRestoreBodyBytes
+		}
+		limitBody(w, r, limit)
 		if validCSRFToken(r.Header.Get("X-CSRF-Token")) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		ct := strings.ToLower(r.Header.Get("Content-Type"))
+		var err error
 		switch {
 		case strings.HasPrefix(ct, "application/x-www-form-urlencoded"):
-			if err := r.ParseForm(); err == nil && validCSRFToken(r.FormValue(csrfFieldName)) {
+			if err = r.ParseForm(); err == nil && validCSRFToken(r.FormValue(csrfFieldName)) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -54,10 +61,14 @@ func csrfMiddleware(next http.Handler) http.Handler {
 			// ParseForm does not read multipart bodies, so call ParseMultipartForm
 			// directly; otherwise FormValue("_csrf") returns empty and every
 			// multipart POST fails CSRF.
-			if err := r.ParseMultipartForm(10 << 20); err == nil && validCSRFToken(r.FormValue(csrfFieldName)) {
+			if err = r.ParseMultipartForm(limit); err == nil && validCSRFToken(r.FormValue(csrfFieldName)) {
 				next.ServeHTTP(w, r)
 				return
 			}
+		}
+		if isBodyTooLarge(err) {
+			rejectTooLarge(w, r)
+			return
 		}
 		rejectStalePage(w, r)
 	})
@@ -70,7 +81,11 @@ func rejectStalePage(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	switch {
 	case path == "/login":
-		cfg, _ := loadConfig()
+		cfg, err := loadConfig()
+		if err != nil {
+			refuseWithoutSettings(w, r, err)
+			return
+		}
 		renderLogin(w, cfg.WebUIPasswordHash == "", r.FormValue("remember") != "", stalePageSignIn)
 	case wantsJSON(r) || r.Header.Get("X-CSRF-Token") != "":
 		w.Header().Set(freshTokenHeader, csrfToken)
@@ -87,5 +102,17 @@ func rejectStalePage(w http.ResponseWriter, r *http.Request) {
 		}
 		setFlash(w, "warning", stalePageForm)
 		http.Redirect(w, r, back, http.StatusSeeOther)
+	}
+}
+
+func rejectTooLarge(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.URL.Path == "/restore":
+		setFlash(w, "danger", "Backup file is too large (5 MB max).")
+		http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	case wantsJSON(r):
+		writeTooLarge(w, "")
+	default:
+		http.Error(w, "Request body too large.", http.StatusRequestEntityTooLarge)
 	}
 }

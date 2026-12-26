@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,11 +13,37 @@ import (
 // Set by the --data CLI flag; empty means use the current working directory.
 var dataDir string
 
-// configMu serializes config writes so simultaneous saves cannot interleave or
-// clobber each other. Plain reads via loadConfig do not require the lock — the
-// atomic rename in saveConfigLocked guarantees readers see either the old file
-// or the new file, never a half-written one.
+// configMu serializes load-change-save sequences on config.json so simultaneous
+// saves cannot lose each other's changes. Plain reads do not need it.
 var configMu sync.Mutex
+
+// dataFileMu keeps reads and replacements of data files apart. On Windows a file
+// can't be replaced while it is being read, and can't be read while it is being
+// replaced.
+var dataFileMu sync.RWMutex
+
+func readDataFile(rel string) ([]byte, error) {
+	dataFileMu.RLock()
+	defer dataFileMu.RUnlock()
+	return os.ReadFile(dataPath(rel))
+}
+
+// writeDataFile replaces a file in one step, so readers see the old or the new
+// content and a crash can't leave half a file.
+func writeDataFile(rel string, data []byte) error {
+	dataFileMu.Lock()
+	defer dataFileMu.Unlock()
+	target := dataPath(rel)
+	tmp := target + ".tmp"
+	err := os.WriteFile(tmp, data, 0600)
+	if err == nil {
+		err = os.Rename(tmp, target)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}
 
 // dataPath joins rel to dataDir. Absolute paths are returned unchanged.
 func dataPath(rel string) string {
@@ -239,6 +266,9 @@ func normalizeLoadedConfig(cfg *Config) {
 	if cfg.RunIntervalHours <= 0 {
 		cfg.RunIntervalHours = 6
 	}
+	if cfg.RunIntervalHours > maxRunIntervalHours {
+		cfg.RunIntervalHours = maxRunIntervalHours
+	}
 	if !validWebPort(cfg.WebPort) {
 		cfg.WebPort = 5000
 	}
@@ -275,11 +305,12 @@ func loadConfig() (cfg Config, err error) {
 	// Runs on every return path, so a missing or damaged file is covered too.
 	defer func() { applyBindAddressOverride(&cfg) }()
 	cfg = defaultConfig()
-	data, err := os.ReadFile(dataPath(configFile))
+	data, err := readDataFile(configFile)
 	if err != nil {
 		return cfg, err
 	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	// Some Windows editors put a byte order mark first.
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &cfg); err != nil {
 		return cfg, err
 	}
 	normalizeLoadedConfig(&cfg)
@@ -307,16 +338,7 @@ func saveConfigLocked(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	target := dataPath(configFile)
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeDataFile(configFile, data)
 }
 
 // mutateConfig is the safe load-modify-save primitive for any endpoint that
@@ -344,6 +366,10 @@ func cleanupConfigTmp() {
 		_ = os.Remove(tmp)
 	}
 }
+
+// maxRunIntervalHours is one year. A far larger value would overflow and make
+// syncs run without a pause.
+const maxRunIntervalHours = 8760
 
 func validWebPort(port int) bool { return port >= 1 && port <= 65535 }
 

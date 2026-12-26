@@ -329,7 +329,11 @@ func apiClearPassword(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.WebBindAddress == "0.0.0.0" {
 			lanBlocked = true
-			return fmt.Errorf("Cannot remove the password while LAN access is enabled. Switch to Local only first.")
+			return fmt.Errorf("Cannot remove the password while LAN access is enabled. Switch to Local only and restart Calendarr first.")
+		}
+		if openToNetwork(*c) {
+			lanBlocked = true
+			return fmt.Errorf("Restart Calendarr first. Until then this page is still open to your network, so it needs the password.")
 		}
 		c.WebUIPasswordHash = ""
 		return nil

@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -179,9 +178,9 @@ func targetLabel(t CalendarTarget, multi bool) string {
 
 // ---- Ignored shows ----------------------------------------------------------
 
-func loadIgnoredShows(path string) map[string]struct{} {
+func loadIgnoredShows(file string) map[string]struct{} {
 	set := make(map[string]struct{})
-	data, err := os.ReadFile(path)
+	data, err := readDataFile(file)
 	if err != nil {
 		return set
 	}
@@ -211,7 +210,7 @@ const prevIgnoredFile = "ignored_shows_prev.json"
 
 func loadPrevIgnored() map[string]struct{} {
 	set := make(map[string]struct{})
-	data, err := os.ReadFile(dataPath(prevIgnoredFile))
+	data, err := readDataFile(prevIgnoredFile)
 	if err != nil {
 		return set // first run: treat everything as newly ignored
 	}
@@ -232,7 +231,7 @@ func savePrevIgnored(set map[string]struct{}) {
 	}
 	sort.Strings(list)
 	data, _ := json.MarshalIndent(list, "", "  ")
-	_ = os.WriteFile(dataPath(prevIgnoredFile), data, 0644)
+	_ = writeDataFile(prevIgnoredFile, data)
 }
 
 // ---- Pushover ---------------------------------------------------------------
@@ -500,7 +499,7 @@ func runSync(cfg Config, w io.Writer, dryRun bool) (SyncResult, error) {
 		return result, err
 	}
 
-	currentIgnored := loadIgnoredShows(dataPath(cfg.IgnoredShowsFile))
+	currentIgnored := loadIgnoredShows(cfg.IgnoredShowsFile)
 	prevIgnored := loadPrevIgnored()
 
 	// Newly ignored = in current but not in previous.
@@ -1073,7 +1072,7 @@ func loadIgnoredList() []string {
 	if err != nil {
 		return nil
 	}
-	set := loadIgnoredShows(dataPath(cfg.IgnoredShowsFile))
+	set := loadIgnoredShows(cfg.IgnoredShowsFile)
 	list := make([]string, 0, len(set))
 	for s := range set {
 		list = append(list, s)
@@ -1096,7 +1095,7 @@ func saveIgnoredList(shows []string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dataPath(sanitizedIgnoredShowsFile(cfg.IgnoredShowsFile)), data, 0644)
+	return writeDataFile(sanitizedIgnoredShowsFile(cfg.IgnoredShowsFile), data)
 }
 
 // compactNames joins names inline up to max, appending "+N more" based on total.

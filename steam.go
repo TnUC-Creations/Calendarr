@@ -256,7 +256,7 @@ func fetchSteamAppDetailsURL(client *http.Client, u, appID string) (*steamAppDet
 
 func loadSteamAppDetailsCache() steamAppDetailsCache {
 	cache := steamAppDetailsCache{Entries: map[string]steamAppDetailsCacheEntry{}}
-	data, err := os.ReadFile(dataPath(steamAppDetailsCacheFile))
+	data, err := readDataFile(steamAppDetailsCacheFile)
 	if err != nil {
 		return cache
 	}
@@ -280,16 +280,7 @@ func saveSteamAppDetailsCache(cache steamAppDetailsCache) error {
 			return err
 		}
 	}
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	_ = os.Chmod(target, 0600)
-	return nil
+	return writeDataFile(steamAppDetailsCacheFile, data)
 }
 
 func cachedSteamAppDetails(entry steamAppDetailsCacheEntry) *steamAppDetails {

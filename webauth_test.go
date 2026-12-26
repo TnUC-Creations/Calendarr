@@ -10,11 +10,17 @@ func TestLoginFailuresThrottleAndSuccessResetsIP(t *testing.T) {
 	remote := "192.0.2.10:54321"
 
 	for i := 0; i < authLockoutThreshold-1; i++ {
-		if delay := recordLoginFailure(remote); delay != 0 {
-			t.Fatalf("failure %d delay = %s, want no delay before threshold", i+1, delay)
+		if delay := beginLoginAttempt(remote); delay != 0 {
+			t.Fatalf("attempt %d delay = %s, want no delay before threshold", i+1, delay)
+		}
+		if delay := authThrottleDelay(remote); delay != 0 {
+			t.Fatalf("after failure %d delay = %s, want no delay before threshold", i+1, delay)
 		}
 	}
-	if delay := recordLoginFailure(remote); delay <= 0 {
+	if delay := beginLoginAttempt(remote); delay != 0 {
+		t.Fatalf("last allowed attempt delay = %s", delay)
+	}
+	if delay := beginLoginAttempt(remote); delay <= 0 {
 		t.Fatalf("delay = %s, want throttle at threshold", delay)
 	}
 	if delay := authThrottleDelay(remote); delay <= 0 {

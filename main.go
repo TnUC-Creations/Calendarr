@@ -441,8 +441,11 @@ func startApp() {
 	if err != nil {
 		if os.IsNotExist(err) {
 			// First run — write a default config.json so the UI is usable immediately.
-			_ = saveConfig(cfg)
-			logEvent("[Startup] First run — default config.json created")
+			if err := saveConfig(cfg); err != nil {
+				logEvent(fmt.Sprintf("[Startup] ERROR: config.json could not be created: %v", err))
+			} else {
+				logEvent("[Startup] First run — default config.json created")
+			}
 		} else {
 			logEvent(fmt.Sprintf("[Startup] ERROR: config.json could not be read: %v", err))
 			fmt.Fprintf(os.Stderr, "WARNING: could not load config.json: %v\n", err)
@@ -464,6 +467,7 @@ func startApp() {
 		logEvent("[Startup] Syncing is on hold (" + holdSyncEnv + "). Scheduled syncs, Run Now, and cleanup are blocked.")
 	}
 	activeWebPort = cfg.WebPort
+	activeBindAddress = bindAddr
 	loadSessions()
 
 	safeGo(backgroundScheduler)
@@ -480,7 +484,13 @@ func startApp() {
 
 	addr := fmt.Sprintf("%s:%d", bindAddr, cfg.WebPort)
 	fmt.Printf("%s v%s listening on http://%s\n", appName, appVersion, addr)
-	if err := http.ListenAndServe(addr, httpMiddleware(authMiddleware(csrfMiddleware(mux)))); err != nil {
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           httpMiddleware(authMiddleware(csrfMiddleware(mux))),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	if err := server.ListenAndServe(); err != nil {
 		// A Windows service has no visible stderr, so this must be in the log.
 		logEvent(fmt.Sprintf("[Startup] ERROR: The web page could not open on %s, so Calendarr is stopping: %v. If another program uses that port, change web_port in config.json.", addr, err))
 		fmt.Fprintln(os.Stderr, "Server error:", err)

@@ -194,7 +194,7 @@ func sessionValid(r *http.Request, passwordHash string) bool {
 // loadSessions brings back remembered devices at startup. A missing or damaged
 // file only means those devices sign in again.
 func loadSessions() {
-	data, err := os.ReadFile(dataPath(sessionsFile))
+	data, err := readDataFile(sessionsFile)
 	if err != nil {
 		return
 	}
@@ -217,7 +217,6 @@ func loadSessions() {
 // saveSessionsLocked writes the remembered sessions. Caller MUST hold
 // sessionStoreMu.
 func saveSessionsLocked() {
-	target := dataPath(sessionsFile)
 	saved := map[string]webSession{}
 	for key, s := range sessionStore {
 		if s.Remember {
@@ -225,7 +224,7 @@ func saveSessionsLocked() {
 		}
 	}
 	if len(saved) == 0 {
-		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(dataPath(sessionsFile)); err != nil && !os.IsNotExist(err) {
 			appLog("[Auth] Could not remove remembered devices: %v", err)
 		}
 		return
@@ -234,12 +233,7 @@ func saveSessionsLocked() {
 	if err != nil {
 		return
 	}
-	tmp := target + ".tmp"
-	if err = os.WriteFile(tmp, data, 0600); err == nil {
-		err = os.Rename(tmp, target)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
+	if err := writeDataFile(sessionsFile, data); err != nil {
 		appLog("[Auth] Could not save remembered devices: %v", err)
 	}
 }
@@ -275,31 +269,46 @@ func clientIP(remoteAddr string) string {
 	return strings.TrimSpace(remoteAddr)
 }
 
-func authThrottleDelay(remoteAddr string) time.Duration {
+// beginLoginAttempt returns how long the visitor must wait, or 0 if this attempt
+// may go ahead. It counts the attempt as a failure right away, because checking a
+// password is slow and parallel guesses would otherwise all get through. A
+// correct password takes it back with recordLoginSuccess.
+func beginLoginAttempt(remoteAddr string) (wait time.Duration) {
 	now := time.Now()
-	ip := clientIP(remoteAddr)
-
 	authAttemptMu.Lock()
 	defer authAttemptMu.Unlock()
 	pruneAuthAttemptsLocked(now)
-
-	if len(authGlobalFailures) >= authGlobalThreshold {
-		return authGlobalBackoff
+	if wait := throttleDelayLocked(clientIP(remoteAddr), now); wait > 0 {
+		return wait
 	}
-	if st, ok := authAttemptsByIP[ip]; ok && now.Before(st.LockedUntil) {
-		return time.Until(st.LockedUntil).Round(time.Second)
-	}
+	recordFailureLocked(clientIP(remoteAddr), now)
 	return 0
 }
 
-func recordLoginFailure(remoteAddr string) time.Duration {
+func authThrottleDelay(remoteAddr string) time.Duration {
 	now := time.Now()
-	ip := clientIP(remoteAddr)
-
 	authAttemptMu.Lock()
 	defer authAttemptMu.Unlock()
 	pruneAuthAttemptsLocked(now)
+	return throttleDelayLocked(clientIP(remoteAddr), now)
+}
 
+func throttleDelayLocked(ip string, now time.Time) time.Duration {
+	var until time.Time
+	if n := len(authGlobalFailures); n >= authGlobalThreshold {
+		until = authGlobalFailures[n-1].Add(authGlobalBackoff)
+	}
+	if st := authAttemptsByIP[ip]; st.LockedUntil.After(until) {
+		until = st.LockedUntil
+	}
+	if !until.After(now) {
+		return 0
+	}
+	// Round up, so the wait never shows as 0s.
+	return (until.Sub(now) + time.Second - 1).Truncate(time.Second)
+}
+
+func recordFailureLocked(ip string, now time.Time) {
 	st := authAttemptsByIP[ip]
 	if st.FirstFailure.IsZero() || now.Sub(st.FirstFailure) > authAttemptWindow {
 		st = authAttemptState{FirstFailure: now}
@@ -314,18 +323,16 @@ func recordLoginFailure(remoteAddr string) time.Duration {
 	}
 	authAttemptsByIP[ip] = st
 	authGlobalFailures = append(authGlobalFailures, now)
-
-	if now.Before(st.LockedUntil) {
-		return time.Until(st.LockedUntil).Round(time.Second)
-	}
-	return 0
 }
 
+// recordLoginSuccess clears the address, including the attempt that succeeded.
 func recordLoginSuccess(remoteAddr string) {
-	ip := clientIP(remoteAddr)
 	authAttemptMu.Lock()
-	delete(authAttemptsByIP, ip)
-	authAttemptMu.Unlock()
+	defer authAttemptMu.Unlock()
+	delete(authAttemptsByIP, clientIP(remoteAddr))
+	if n := len(authGlobalFailures); n > 0 {
+		authGlobalFailures = authGlobalFailures[:n-1]
+	}
 }
 
 func pruneAuthAttempts(now time.Time) {
@@ -369,12 +376,16 @@ func authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		cfg, _ := loadConfig()
+		cfg, err := loadConfig()
+		if err != nil {
+			refuseWithoutSettings(w, r, err)
+			return
+		}
 		passwordSet := cfg.WebUIPasswordHash != ""
 
 		if !passwordSet {
 			// Back-compat: localhost-only without a password is allowed.
-			if cfg.WebBindAddress != "0.0.0.0" {
+			if !openToNetwork(cfg) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -389,6 +400,28 @@ func authMiddleware(next http.Handler) http.Handler {
 		}
 		redirectOrJSON(w, r, "/login", "You're signed out. Reload this page to sign in again.")
 	})
+}
+
+var (
+	settingsErrorMu     sync.Mutex
+	settingsErrorLogged time.Time
+)
+
+// refuseWithoutSettings answers while config.json can't be read. There is no way
+// to know then whether a password is set, so nothing may open.
+func refuseWithoutSettings(w http.ResponseWriter, r *http.Request, err error) {
+	settingsErrorMu.Lock()
+	if time.Since(settingsErrorLogged) > 10*time.Minute {
+		settingsErrorLogged = time.Now()
+		appLog("[Auth] ERROR: The web page is closed because config.json can't be read: %v", err)
+	}
+	settingsErrorMu.Unlock()
+	const msg = "Calendarr can't read its settings file, so this page is closed to keep your password and keys safe. Fix or restore config.json in the data folder, then restart Calendarr. Today's log says what is wrong."
+	if wantsJSON(r) {
+		jsonError(w, http.StatusServiceUnavailable, msg)
+		return
+	}
+	http.Error(w, msg, http.StatusServiceUnavailable)
 }
 
 // redirectOrJSON sends a 302 to the login page for browser navigation, or a

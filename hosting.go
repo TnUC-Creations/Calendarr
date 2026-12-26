@@ -50,7 +50,7 @@ func savedBindAddress() string {
 	var saved struct {
 		WebBindAddress string `json:"web_bind_address"`
 	}
-	if data, err := os.ReadFile(dataPath(configFile)); err == nil {
+	if data, err := readDataFile(configFile); err == nil {
 		_ = json.Unmarshal(data, &saved)
 	}
 	return normalizeWebBindAddress(saved.WebBindAddress)
@@ -66,6 +66,12 @@ func listenAddress(cfg Config) string {
 	return cfg.WebBindAddress
 }
 
+// openToNetwork reports whether other computers can reach the page, now or after
+// the next restart. A changed address only takes effect at a restart.
+func openToNetwork(cfg Config) bool {
+	return cfg.WebBindAddress == "0.0.0.0" || activeBindAddress == "0.0.0.0"
+}
+
 // ---- Last sync outcome -------------------------------------------------------
 
 const syncOutcomeFile = "last_sync.json"
@@ -79,7 +85,7 @@ type syncOutcome struct {
 
 func loadSyncOutcome() syncOutcome {
 	var o syncOutcome
-	if data, err := os.ReadFile(dataPath(syncOutcomeFile)); err == nil {
+	if data, err := readDataFile(syncOutcomeFile); err == nil {
 		_ = json.Unmarshal(data, &o)
 	}
 	return o
@@ -100,14 +106,7 @@ func recordSyncOutcome() {
 	if err != nil {
 		return
 	}
-	target := dataPath(syncOutcomeFile)
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		appLog("[Health] Could not save the last sync result: %v", err)
-		return
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
+	if err := writeDataFile(syncOutcomeFile, data); err != nil {
 		appLog("[Health] Could not save the last sync result: %v", err)
 	}
 }
