@@ -853,7 +853,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
 		// Already logged in — bounce to dashboard.
-		if !setupMode && sessionValid(r) {
+		if sessionValid(r, cfg.WebUIPasswordHash) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
@@ -866,6 +866,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	remember := r.FormValue("remember") != ""
 	if setupMode {
 		newPass := r.FormValue("new_password")
 		confirm := r.FormValue("confirm_password")
@@ -895,7 +896,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		logEvent("[Auth] Web UI password set")
 		clearSessions()
-		createSession(w)
+		createSession(w, hash, remember)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -918,7 +919,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	recordLoginSuccess(r.RemoteAddr)
-	createSession(w)
+	createSession(w, cfg.WebUIPasswordHash, remember)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

@@ -11,6 +11,8 @@ sync.log
 sync-*.log
 logs/
 history.json
+last_sync.json
+web_sessions.json
 .gocache/
 
 # ---- Build output ----

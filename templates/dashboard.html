@@ -372,7 +372,11 @@ function updateChangesCard(changes, status) {
 
 function pollStatus() {
     fetch('/api/status')
-        .then(r => r.json())
+        .then(r => {
+            // Signed out while the page was open: reloading goes to the sign-in page.
+            if (r.status === 401) { location.reload(); throw new Error('signed out'); }
+            return r.json();
+        })
         .then(data => {
             const dot  = document.getElementById('status-dot');
             const text = document.getElementById('status-text');

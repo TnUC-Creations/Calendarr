@@ -121,6 +121,7 @@ Important files include:
 - `history.json` for recent sync history
 - `ignored_shows.json` for ignored Sonarr shows
 - `logs/sync-YYYY-MM-DD.log` for daily logs
+- `web_sessions.json` for devices signed in with Remember me (holds no passwords; delete it to sign them all out at the next restart)
 
 Do not share files that contain API keys, Google tokens, or personal calendar data.
 

@@ -274,14 +274,25 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script>
-const CALENDARR_CSRF_TOKEN = '{{.CSRFToken}}';
+let CALENDARR_CSRF_TOKEN = '{{.CSRFToken}}';
 function csrfHeaders(headers) {
     return Object.assign({}, headers || {}, {'X-CSRF-Token': CALENDARR_CSRF_TOKEN});
 }
 function csrfFetch(url, options) {
-    const opts = Object.assign({}, options || {});
-    opts.headers = csrfHeaders(opts.headers);
-    return fetch(url, opts);
+    const send = () => {
+        const opts = Object.assign({}, options || {});
+        opts.headers = csrfHeaders(opts.headers);
+        return fetch(url, opts);
+    };
+    return send().then(res => {
+        // Calendarr restarted while this page was open: take the new token and
+        // send the same request once more. The first one was refused unrun.
+        const fresh = res.status === 403 && res.headers.get('X-Calendarr-CSRF-Token');
+        if (!fresh || fresh === CALENDARR_CSRF_TOKEN) return res;
+        CALENDARR_CSRF_TOKEN = fresh;
+        document.querySelectorAll('input[name="_csrf"]').forEach(el => { el.value = fresh; });
+        return send();
+    });
 }
 
 const _mobileNav = document.getElementById('mobileNav');

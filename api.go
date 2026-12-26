@@ -267,8 +267,11 @@ func apiSetPassword(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	var unauthorized bool
+	var unauthorized, remember bool
 	err = mutateConfig(func(c *Config) error {
+		if s, ok := currentSession(r, c.WebUIPasswordHash); ok {
+			remember = s.Remember
+		}
 		if c.WebUIPasswordHash != "" && !checkPassword(c.WebUIPasswordHash, body.OldPassword) {
 			unauthorized = true
 			return fmt.Errorf("Current password is incorrect.")
@@ -286,7 +289,7 @@ func apiSetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	logEvent("[Auth] Web UI password changed")
 	clearSessions()
-	createSession(w)
+	createSession(w, hash, remember)
 	jsonOK(w, map[string]interface{}{"ok": true, "message": "Password updated."})
 }
 

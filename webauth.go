@@ -2,9 +2,12 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -12,7 +15,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// Web UI authentication: optional password + in-memory session cookies.
+// Web UI authentication: optional password + session cookies.
 //
 // Policy:
 //   - When no password is set AND bind is localhost-only, every route is
@@ -25,10 +28,16 @@ import (
 
 const (
 	sessionCookieName = "calendarr_session"
-	sessionTTL        = 30 * 24 * time.Hour
-	bcryptCost        = 12
-	minPasswordLen    = 8
-	maxPasswordLen    = 72 // bcrypt hard limit
+	sessionsFile      = "web_sessions.json"
+
+	// An ordinary sign-in ends when the browser closes, or after a day. "Remember
+	// me" keeps the device signed in for 30 days, including across restarts.
+	browserSessionTTL    = 24 * time.Hour
+	rememberedSessionTTL = 30 * 24 * time.Hour
+
+	bcryptCost     = 12
+	minPasswordLen = 8
+	maxPasswordLen = 72 // bcrypt hard limit
 
 	authAttemptWindow    = 15 * time.Minute
 	authLockoutThreshold = 5
@@ -37,10 +46,18 @@ const (
 	authGlobalBackoff    = 30 * time.Second
 )
 
-// sessionStore holds active session IDs. Sessions are kept in memory only; a
-// service restart logs everyone out.
+// webSession is one signed-in browser. Password ties it to the password it was
+// granted under, so any change to the saved hash ends it, however it was made.
+type webSession struct {
+	Expires  time.Time `json:"expires"`
+	Password string    `json:"password"`
+	Remember bool      `json:"-"`
+}
+
+// sessionStore holds active sessions. Remembered ones are also kept in
+// sessionsFile; a restart ends the rest.
 var (
-	sessionStore   = map[string]time.Time{} // sessionID -> expiresAt
+	sessionStore   = map[string]webSession{} // sessionKey(cookie value) -> session
 	sessionStoreMu sync.Mutex
 
 	authAttemptMu      sync.Mutex
@@ -79,21 +96,44 @@ func newSessionID() string {
 	return hex.EncodeToString(b)
 }
 
+// sessionKey is what the store and the saved file use in place of the cookie
+// value, so neither can be used to sign in.
+func sessionKey(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
+}
+
+func passwordFingerprint(passwordHash string) string {
+	sum := sha256.Sum256([]byte("calendarr-session|" + passwordHash))
+	return hex.EncodeToString(sum[:16])
+}
+
 // createSession stores a new session and writes the cookie to the response.
-func createSession(w http.ResponseWriter) {
+func createSession(w http.ResponseWriter, passwordHash string, remember bool) {
 	id := newSessionID()
 	if id == "" {
 		return
 	}
+	ttl, maxAge := browserSessionTTL, 0 // no Max-Age: the browser drops it on close
+	if remember {
+		ttl, maxAge = rememberedSessionTTL, int(rememberedSessionTTL.Seconds())
+	}
 	sessionStoreMu.Lock()
-	sessionStore[id] = time.Now().Add(sessionTTL)
+	sessionStore[sessionKey(id)] = webSession{
+		Expires:  time.Now().Add(ttl),
+		Password: passwordFingerprint(passwordHash),
+		Remember: remember,
+	}
+	if remember {
+		saveSessionsLocked()
+	}
 	sessionStoreMu.Unlock()
 
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    id,
 		Path:     "/",
-		MaxAge:   int(sessionTTL.Seconds()),
+		MaxAge:   maxAge,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	})
@@ -102,8 +142,13 @@ func createSession(w http.ResponseWriter) {
 // destroySession deletes the caller's session and clears the cookie.
 func destroySession(r *http.Request, w http.ResponseWriter) {
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
+		key := sessionKey(c.Value)
 		sessionStoreMu.Lock()
-		delete(sessionStore, c.Value)
+		s, ok := sessionStore[key]
+		delete(sessionStore, key)
+		if ok && s.Remember {
+			saveSessionsLocked()
+		}
 		sessionStoreMu.Unlock()
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -120,27 +165,83 @@ func destroySession(r *http.Request, w http.ResponseWriter) {
 // changes so old browsers cannot keep using the previous access grant.
 func clearSessions() {
 	sessionStoreMu.Lock()
-	sessionStore = map[string]time.Time{}
+	sessionStore = map[string]webSession{}
+	saveSessionsLocked()
 	sessionStoreMu.Unlock()
 }
 
-// sessionValid reports whether the request carries a non-expired session.
-func sessionValid(r *http.Request) bool {
+// currentSession returns the request's session if it is still good for the
+// given password.
+func currentSession(r *http.Request, passwordHash string) (webSession, bool) {
 	c, err := r.Cookie(sessionCookieName)
-	if err != nil || c.Value == "" {
-		return false
+	if err != nil || c.Value == "" || passwordHash == "" {
+		return webSession{}, false
 	}
 	sessionStoreMu.Lock()
 	defer sessionStoreMu.Unlock()
-	exp, ok := sessionStore[c.Value]
-	if !ok {
-		return false
+	s, ok := sessionStore[sessionKey(c.Value)]
+	if !ok || time.Now().After(s.Expires) || s.Password != passwordFingerprint(passwordHash) {
+		return webSession{}, false
 	}
-	if time.Now().After(exp) {
-		delete(sessionStore, c.Value)
-		return false
+	return s, true
+}
+
+func sessionValid(r *http.Request, passwordHash string) bool {
+	_, ok := currentSession(r, passwordHash)
+	return ok
+}
+
+// loadSessions brings back remembered devices at startup. A missing or damaged
+// file only means those devices sign in again.
+func loadSessions() {
+	data, err := os.ReadFile(dataPath(sessionsFile))
+	if err != nil {
+		return
 	}
-	return true
+	var saved map[string]webSession
+	if err := json.Unmarshal(data, &saved); err != nil {
+		appLog("[Auth] Remembered devices could not be read, so they need to sign in again: %v", err)
+		return
+	}
+	now := time.Now()
+	sessionStoreMu.Lock()
+	defer sessionStoreMu.Unlock()
+	for key, s := range saved {
+		if now.Before(s.Expires) {
+			s.Remember = true
+			sessionStore[key] = s
+		}
+	}
+}
+
+// saveSessionsLocked writes the remembered sessions. Caller MUST hold
+// sessionStoreMu.
+func saveSessionsLocked() {
+	target := dataPath(sessionsFile)
+	saved := map[string]webSession{}
+	for key, s := range sessionStore {
+		if s.Remember {
+			saved[key] = s
+		}
+	}
+	if len(saved) == 0 {
+		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+			appLog("[Auth] Could not remove remembered devices: %v", err)
+		}
+		return
+	}
+	data, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		return
+	}
+	tmp := target + ".tmp"
+	if err = os.WriteFile(tmp, data, 0600); err == nil {
+		err = os.Rename(tmp, target)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		appLog("[Auth] Could not save remembered devices: %v", err)
+	}
 }
 
 // sessionSweeper periodically purges expired sessions so the map cannot grow
@@ -151,10 +252,15 @@ func sessionSweeper() {
 	for range t.C {
 		now := time.Now()
 		sessionStoreMu.Lock()
-		for id, exp := range sessionStore {
-			if now.After(exp) {
-				delete(sessionStore, id)
+		changed := false
+		for key, s := range sessionStore {
+			if now.After(s.Expires) {
+				delete(sessionStore, key)
+				changed = changed || s.Remember
 			}
+		}
+		if changed {
+			saveSessionsLocked()
 		}
 		sessionStoreMu.Unlock()
 		pruneAuthAttempts(time.Now())
@@ -277,7 +383,7 @@ func authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if sessionValid(r) {
+		if sessionValid(r, cfg.WebUIPasswordHash) {
 			next.ServeHTTP(w, r)
 			return
 		}

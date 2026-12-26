@@ -29,9 +29,9 @@ func TestLoginFailuresThrottleAndSuccessResetsIP(t *testing.T) {
 
 func TestClearSessionsRevokesAllSessions(t *testing.T) {
 	sessionStoreMu.Lock()
-	sessionStore = map[string]time.Time{
-		"a": time.Now().Add(time.Hour),
-		"b": time.Now().Add(time.Hour),
+	sessionStore = map[string]webSession{
+		"a": {Expires: time.Now().Add(time.Hour)},
+		"b": {Expires: time.Now().Add(time.Hour)},
 	}
 	sessionStoreMu.Unlock()
 

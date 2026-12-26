@@ -653,7 +653,8 @@
                             <p class="text-muted mb-3" style="font-size:0.88rem;">
                                 Required when Web UI Access is set to <strong>Local network</strong>.
                                 Optional but recommended even on Local only.
-                                A service restart logs everyone out, so set this once and you should not need to change it often.
+                                To stay signed in on a device for 30 days, check <strong>Remember me</strong> when you sign in.
+                                Changing the password signs out every other device.
                             </p>
                             <div class="row g-3 align-items-end">
                                 {{if .Config.WebUIPasswordHash}}
@@ -665,8 +666,14 @@
                                             data-bs-content="Required to change or remove the existing Web UI password.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="password" class="form-control" id="webui-old-password"
-                                           autocomplete="current-password">
+                                    <div class="input-group">
+                                        <input type="password" class="form-control" id="webui-old-password"
+                                               autocomplete="current-password">
+                                        <button type="button" class="btn btn-outline-secondary" onclick="toggleSecret(this)"
+                                                title="Show password" aria-label="Show password" aria-pressed="false">
+                                            <i class="bi bi-eye"></i>
+                                        </button>
+                                    </div>
                                 </div>
                                 {{end}}
                                 <div class="col-md-3">
@@ -677,13 +684,25 @@
                                             data-bs-content="Minimum 8 characters, maximum 72.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="password" class="form-control" id="webui-new-password"
-                                           autocomplete="new-password" minlength="8" maxlength="72">
+                                    <div class="input-group">
+                                        <input type="password" class="form-control" id="webui-new-password"
+                                               autocomplete="new-password" minlength="8" maxlength="72">
+                                        <button type="button" class="btn btn-outline-secondary" onclick="toggleSecret(this)"
+                                                title="Show password" aria-label="Show password" aria-pressed="false">
+                                            <i class="bi bi-eye"></i>
+                                        </button>
+                                    </div>
                                 </div>
                                 <div class="col-md-3">
                                     <label class="form-label">Confirm New Password</label>
-                                    <input type="password" class="form-control" id="webui-confirm-password"
-                                           autocomplete="new-password" minlength="8" maxlength="72">
+                                    <div class="input-group">
+                                        <input type="password" class="form-control" id="webui-confirm-password"
+                                               autocomplete="new-password" minlength="8" maxlength="72">
+                                        <button type="button" class="btn btn-outline-secondary" onclick="toggleSecret(this)"
+                                                title="Show password" aria-label="Show password" aria-pressed="false">
+                                            <i class="bi bi-eye"></i>
+                                        </button>
+                                    </div>
                                 </div>
                                 <div class="col-md-3 d-flex flex-column gap-2">
                                     <button type="button" class="btn btn-primary btn-sm" id="webui-set-password-btn">
@@ -870,10 +889,13 @@ function openOAuthWindow(event) {
 }
 
 function toggleSecret(btn) {
-    const input = btn.closest('.input-group').querySelector('input');
-    const show = input.type === 'password';
-    input.type = show ? 'text' : 'password';
+    setSecretVisible(btn, btn.closest('.input-group').querySelector('input').type === 'password');
+}
+
+function setSecretVisible(btn, show) {
+    btn.closest('.input-group').querySelector('input').type = show ? 'text' : 'password';
     btn.querySelector('i').className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+    btn.setAttribute('aria-pressed', show);
 }
 
 const TEST_FIELDS = {
@@ -1562,6 +1584,9 @@ if (setPasswordBtn) {
                     if (oldEl) oldEl.value = '';
                     newEl.value = '';
                     confirmEl.value = '';
+                    [oldEl, newEl, confirmEl].forEach(el => {
+                        if (el) setSecretVisible(el.closest('.input-group').querySelector('button'), false);
+                    });
                     setTimeout(() => window.location.reload(), 1200);
                 } else {
                     webuiPasswordStatus(body.message || ('HTTP ' + status), 'danger');

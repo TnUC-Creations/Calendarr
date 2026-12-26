@@ -8,7 +8,16 @@ import (
 	"strings"
 )
 
-const csrfFieldName = "_csrf"
+const (
+	csrfFieldName = "_csrf"
+
+	// freshTokenHeader carries the current token back to a page that was open
+	// during a restart, so its script can retry. Other sites can't read it.
+	freshTokenHeader = "X-Calendarr-CSRF-Token"
+
+	stalePageSignIn = "This page was out of date, so your password was not checked. Please sign in again."
+	stalePageForm   = "Calendarr restarted while that page was open, so nothing was changed. Please try again."
+)
 
 var csrfToken = newCSRFToken()
 
@@ -50,6 +59,33 @@ func csrfMiddleware(next http.Handler) http.Handler {
 				return
 			}
 		}
-		http.Error(w, "invalid CSRF token", http.StatusForbidden)
+		rejectStalePage(w, r)
 	})
+}
+
+// rejectStalePage answers a POST whose token is missing or wrong. The usual
+// cause is a page left open across a restart, since each start makes a new
+// token. Nothing is run; the visitor gets a page or token that works.
+func rejectStalePage(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	switch {
+	case path == "/login":
+		cfg, _ := loadConfig()
+		renderLogin(w, cfg.WebUIPasswordHash == "", stalePageSignIn)
+	case wantsJSON(r) || r.Header.Get("X-CSRF-Token") != "":
+		w.Header().Set(freshTokenHeader, csrfToken)
+		jsonError(w, http.StatusForbidden, stalePageForm)
+	default:
+		back := "/"
+		switch path {
+		case "/settings", "/restore":
+			back = "/settings"
+		case "/history/clear":
+			back = "/history"
+		case "/logs/clear":
+			back = "/logs"
+		}
+		setFlash(w, "warning", stalePageForm)
+		http.Redirect(w, r, back, http.StatusSeeOther)
+	}
 }

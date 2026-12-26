@@ -18,7 +18,7 @@ import (
 
 const (
 	appName    = "Calendarr"
-	appVersion = "1.14.0"
+	appVersion = "1.15.0"
 	appAuthor  = "TnUC Creations"
 	appCreated = "April 2026"
 
@@ -446,6 +446,7 @@ func startApp() {
 		logEvent("[Startup] Syncing is on hold (" + holdSyncEnv + "). Scheduled syncs, Run Now, and cleanup are blocked.")
 	}
 	activeWebPort = cfg.WebPort
+	loadSessions()
 
 	safeGo(backgroundScheduler)
 	safeGo(backgroundUpdateChecker)

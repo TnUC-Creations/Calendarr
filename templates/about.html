@@ -316,6 +316,17 @@
     <div class="card-body p-0">
         <div class="p-3 border-bottom" style="border-color:var(--border) !important;">
             <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="badge bg-primary px-2">v1.15.0</span>
+                <span class="text-muted" style="font-size:0.8rem;">December 2026</span>
+            </div>
+            <ul class="mb-0 ps-3" style="font-size:0.88rem; color:var(--text);">
+                <li>The sign-in page and the Web UI password settings now have an eye button that shows what you typed.</li>
+                <li>The sign-in page has a Remember me box. It keeps that device signed in for 30 days, even if Calendarr restarts. Without it, you're signed out when the browser closes.</li>
+                <li>A page left open while Calendarr restarts no longer stops with an &quot;invalid CSRF token&quot; error.</li>
+            </ul>
+        </div>
+        <div class="p-3 border-bottom" style="border-color:var(--border) !important;">
+            <div class="d-flex align-items-center gap-2 mb-2">
                 <span class="badge bg-primary px-2">v1.14.0</span>
                 <span class="text-muted" style="font-size:0.8rem;">December 2026</span>
             </div>
@@ -357,9 +368,15 @@
                 <li>The Dashboard now includes a first-run setup checklist for required and optional setup steps.</li>
             </ul>
         </div>
+        <div class="p-2 text-center" style="border-top:1px solid var(--border);">
+            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#older-changelog" aria-expanded="false" id="older-changelog-btn">
+                <i class="bi bi-chevron-down me-1"></i>Show older versions
+            </button>
+        </div>
+        <div class="collapse" id="older-changelog">
         <div class="p-3 border-bottom" style="border-color:var(--border) !important;">
             <div class="d-flex align-items-center gap-2 mb-2">
-                <span class="badge bg-primary px-2">v1.12.0</span>
+                <span class="badge bg-secondary px-2">v1.12.0</span>
                 <span class="text-muted" style="font-size:0.8rem;">May 2026</span>
             </div>
             <ul class="mb-0 ps-3" style="font-size:0.88rem; color:var(--text);">
@@ -370,12 +387,6 @@
                 <li>In-app updates now report the failed step and preserve recovery files when service restart or file replacement fails.</li>
             </ul>
         </div>
-        <div class="p-2 text-center" style="border-top:1px solid var(--border);">
-            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#older-changelog" aria-expanded="false" id="older-changelog-btn">
-                <i class="bi bi-chevron-down me-1"></i>Show older versions
-            </button>
-        </div>
-        <div class="collapse" id="older-changelog">
         <div class="p-3 border-bottom" style="border-color:var(--border) !important;">
             <div class="d-flex align-items-center gap-2 mb-2">
                 <span class="badge bg-secondary px-2">v1.11.3</span>
