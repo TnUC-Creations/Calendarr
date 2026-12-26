@@ -22,9 +22,9 @@ func isBodyTooLarge(err error) bool {
 // Per-endpoint body size caps. JSON endpoints take small structured input;
 // only the restore upload (a backup zip) needs more headroom.
 const (
-	maxJSONBodyBytes    int64 = 256 << 10  // 256 KB
-	maxRestoreBodyBytes int64 = 5 << 20    // 5 MB
-	maxFormBodyBytes    int64 = 256 << 10  // 256 KB — settings forms are small
+	maxJSONBodyBytes    int64 = 256 << 10 // 256 KB
+	maxRestoreBodyBytes int64 = 5 << 20   // 5 MB
+	maxFormBodyBytes    int64 = 256 << 10 // 256 KB — settings forms are small
 )
 
 // limitBody wraps the request body in MaxBytesReader so any read past n bytes

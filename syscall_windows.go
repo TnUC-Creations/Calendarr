@@ -9,11 +9,10 @@ import (
 )
 
 // detachedFlags create a process completely outside the Windows service's Job
-// Object.
-// CREATE_BREAKAWAY_FROM_JOB (0x01000000) — escapes the job so the batch file
-//   is not killed when the service stops itself (SCM sets BREAKAWAY_OK).
-// CREATE_NEW_PROCESS_GROUP (0x00000200) — isolates signal handling.
-// CREATE_NO_WINDOW      (0x08000000) — no console window (cmd runs headless).
+// Object. CREATE_BREAKAWAY_FROM_JOB (0x01000000) keeps the batch file alive when
+// the service stops itself (the SCM allows this), CREATE_NEW_PROCESS_GROUP
+// (0x00000200) isolates signal handling, and CREATE_NO_WINDOW (0x08000000) runs
+// cmd without a console window.
 var detachedFlags uint32 = 0x01000000 | 0x00000200 | 0x08000000
 
 // runDetachedScript writes a batch file to dir and runs it so that it outlives
