@@ -479,7 +479,7 @@ func setTemplate(current *string, value, name string) error {
 
 func applySettingsForm(cfg *Config, r *http.Request) error {
 	port, interval := cfg.WebPort, cfg.RunIntervalHours
-	if v := strings.TrimSpace(r.FormValue("web_port")); v != "" {
+	if v := strings.TrimSpace(r.FormValue("web_port")); r.Form.Has("web_port") {
 		n, err := strconv.Atoi(v)
 		if err != nil || !validWebPort(n) {
 			return fmt.Errorf("Web UI Port must be a number from 1 to 65535.")
@@ -491,7 +491,7 @@ func applySettingsForm(cfg *Config, r *http.Request) error {
 			return fmt.Errorf("Port %d can't be used: %v", port, err)
 		}
 	}
-	if v := strings.TrimSpace(r.FormValue("run_interval_hours")); v != "" {
+	if v := strings.TrimSpace(r.FormValue("run_interval_hours")); r.Form.Has("run_interval_hours") {
 		n, err := strconv.ParseFloat(v, 64)
 		if err != nil || !(n >= 0.5 && n <= 8760) {
 			return fmt.Errorf("Run Interval must be from 0.5 to 8760 hours.")

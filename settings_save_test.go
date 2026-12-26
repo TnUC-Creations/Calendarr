@@ -144,3 +144,15 @@ func TestEventDayHandlesTimedEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestABlankPortOrIntervalIsNotCalledSaved(t *testing.T) {
+	startWithPassword(t, "")
+	for _, field := range []string{"web_port", "run_interval_hours"} {
+		if body := postSettings(t, url.Values{field: {" "}}); body["ok"] != false {
+			t.Errorf("blank %s: %v", field, body)
+		}
+	}
+	if body := postSettings(t, url.Values{"radarr_url": {"http://x"}}); body["ok"] != true {
+		t.Errorf("a form without those fields: %v", body)
+	}
+}

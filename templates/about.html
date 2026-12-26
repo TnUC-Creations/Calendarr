@@ -322,6 +322,13 @@
             <ul class="mb-0 ps-3" style="font-size:0.88rem; color:var(--text);">
                 <li>The sign-in page and the Web UI password settings now have an eye button that shows what you typed.</li>
                 <li>The sign-in page has a Remember me box. It keeps that device signed in for 30 days, even if Calendarr restarts. Without it, you're signed out when the browser closes.</li>
+                <li>If the settings file is damaged or missing while Calendarr runs, the web page now closes. Before, a damaged file counted as having no password.</li>
+                <li>Cleanup and ignored shows now leave calendar events with a start time alone, because Calendarr only makes all-day events.</li>
+                <li>Ignoring a show now also removes its episodes numbered 100 and up.</li>
+                <li>Already released games and episodes are no longer added and removed again on every sync.</li>
+                <li>When you remove a calendar in Settings, you can now keep the events on it. If a setting isn't saved, the page tells you why.</li>
+                <li>Restoring a backup keeps your previous settings as config.json.bak, and refuses files that aren't Calendarr backups.</li>
+                <li>On Windows, an update that doesn't start is now replaced by the version you had.</li>
                 <li>A page left open while Calendarr restarts no longer stops with an &quot;invalid CSRF token&quot; error.</li>
             </ul>
         </div>

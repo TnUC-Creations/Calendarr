@@ -122,6 +122,9 @@ Important files include:
 - `ignored_shows.json` for ignored Sonarr shows
 - `logs/sync-YYYY-MM-DD.log` for daily logs
 - `web_sessions.json` for devices signed in with Remember me (holds no passwords; delete it to sign them all out at the next restart)
+- `config.json.bak` for the settings from before the last restored backup (holds the same keys and tokens as `config.json`)
+
+If `config.json` can't be read while Calendarr runs, the web page closes, because Calendarr can't tell whether a password is set. Fix or restore the file, then restart Calendarr.
 
 Do not share files that contain API keys, Google tokens, or personal calendar data.
 
@@ -137,7 +140,9 @@ calendarr.exe.sha256
 calendarr.exe.sig
 ```
 
-The checksum file must match the exact `calendarr.exe` uploaded to the same release, and the signature file must verify against the public key embedded in the app. If the checksum or signature is missing or invalid, the in-app updater will stop before installing.
+The checksum file must match the exact `calendarr.exe` uploaded to the same release, and the signature file must verify against the public key embedded in the app. If the checksum or signature is missing or invalid, the in-app updater will stop before installing. It also starts the download with `--version` and stops unless that prints `Calendarr v` and the release's version.
+
+The new version is put in place before the service restarts. If it doesn't stay running, the updater puts the previous version back. The result is in the daily log.
 
 ## Building from Source
 
@@ -155,7 +160,7 @@ Release build:
 .\build_release.ps1
 ```
 
-The release build script reads the local ignored `release_secret.txt`, injects it only for the build, restores the public-safe placeholder in source, and generates the updater checksum and signature. Create `release_secret.txt` locally with the Google OAuth client secret before building releases. Create `release_signing_private_key.txt` once with `.\build_release.ps1 -GenerateSigningKey`, then back it up outside the repo. Do not commit either file.
+The release build script reads the local ignored `release_secret.txt`, uses it for the build without writing it into the source folder, and generates the updater checksum and signature. It stops if the tests, the build or the signing fail. Create `release_secret.txt` locally with the Google OAuth client secret before building releases. Create `release_signing_private_key.txt` once with `.\build_release.ps1 -GenerateSigningKey`, then back it up outside the repo. Do not commit either file.
 
 Installer release build:
 
