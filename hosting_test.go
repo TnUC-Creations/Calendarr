@@ -1,0 +1,154 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func useTempDataDir(t *testing.T) {
+	t.Helper()
+	old := dataDir
+	dataDir = t.TempDir()
+	t.Cleanup(func() { dataDir = old })
+}
+
+func TestHoldSyncBlocksEveryCalendarWrite(t *testing.T) {
+	resetRuntimeStateForTest(t)
+	useTempDataDir(t)
+	t.Setenv(holdSyncEnv, "1")
+
+	if runSyncJob() {
+		t.Fatal("runSyncJob started while syncing is on hold")
+	}
+	for name, h := range map[string]http.HandlerFunc{"/api/cleanup": apiCleanup, "/api/cleanup-target": apiCleanupTarget} {
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest(http.MethodPost, name, strings.NewReader(`{"mode":"all","calendar_id":"x"}`)))
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "on hold") {
+			t.Fatalf("%s while on hold: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	// Restart and similar actions don't touch the calendar.
+	op, ok := tryBeginOperation("restart", "Service restart")
+	if !ok {
+		t.Fatal("restart should still be allowed on hold")
+	}
+	finishOperation(op.ID)
+}
+
+func TestHoldSyncOffValues(t *testing.T) {
+	for _, v := range []string{"", "0", "false"} {
+		t.Setenv(holdSyncEnv, v)
+		if syncHeld() {
+			t.Fatalf("%s=%q should not hold syncing", holdSyncEnv, v)
+		}
+	}
+	// Anything else holds: a typo must not let two copies sync.
+	for _, v := range []string{"1", "true", "yes", "on"} {
+		t.Setenv(holdSyncEnv, v)
+		if !syncHeld() {
+			t.Fatalf("%s=%q should hold syncing", holdSyncEnv, v)
+		}
+	}
+}
+
+func TestHoldSyncShowsOnEveryPage(t *testing.T) {
+	loadTemplates()
+	for _, held := range []bool{true, false} {
+		var out bytes.Buffer
+		data := DashboardData{PageBase: PageBase{CurrentPage: "dashboard", CalendarConnected: true, SyncHeld: held}}
+		if err := pageTemplates["dashboard"].ExecuteTemplate(&out, "layout", data); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), "Syncing is on hold"); got != held {
+			t.Fatalf("SyncHeld=%t: banner shown = %t", held, got)
+		}
+	}
+}
+
+func TestBindAddressOverrideWinsOverSavedSetting(t *testing.T) {
+	useTempDataDir(t)
+	t.Setenv(bindAddressEnv, "127.0.0.1")
+	// Write the file directly, as a restored backup or a hand edit would.
+	if err := os.WriteFile(filepath.Join(dataDir, configFile), []byte(`{"web_bind_address":"0.0.0.0"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig()
+	if err != nil || cfg.WebBindAddress != "127.0.0.1" {
+		t.Fatalf("bind = %q, err = %v; want 127.0.0.1", cfg.WebBindAddress, err)
+	}
+	// A damaged file must not reopen it either.
+	if err := os.WriteFile(filepath.Join(dataDir, configFile), []byte(`{"web_bind_address":"0.0.0.0","web_port":"x"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := loadConfig(); err == nil || cfg.WebBindAddress != "127.0.0.1" {
+		t.Fatalf("damaged config: bind = %q, err = %v; want 127.0.0.1 and an error", cfg.WebBindAddress, err)
+	}
+}
+
+func TestSettingsHidesAccessChoiceWhenFixed(t *testing.T) {
+	loadTemplates()
+	for _, fixed := range []bool{true, false} {
+		var out bytes.Buffer
+		cfg := defaultConfig()
+		data := SettingsData{PageBase: PageBase{CurrentPage: "settings"}, Config: cfg, BindAddressFixed: fixed}
+		if err := pageTemplates["settings"].ExecuteTemplate(&out, "layout", data); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), `id="web-bind-address"`); got == fixed {
+			t.Fatalf("BindAddressFixed=%t: access choice shown = %t", fixed, got)
+		}
+		if !strings.Contains(out.String(), `name="web_bind_address"`) {
+			t.Fatalf("BindAddressFixed=%t: form must still send web_bind_address", fixed)
+		}
+	}
+}
+
+func TestHealthReportsSyncStatusOnlyWhenEnabled(t *testing.T) {
+	resetRuntimeStateForTest(t)
+	useTempDataDir(t)
+	cfg := defaultConfig()
+	cfg.PublicHealthFeed = true
+	if err := saveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	health := func() map[string]interface{} {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		apiHealth(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+		var body map[string]interface{}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	if body := health(); len(body) != 2 {
+		t.Fatalf("default /health = %v, want ok and version only", body)
+	}
+
+	t.Setenv(healthStatusEnv, "1")
+	if body := health(); body["last_sync_ok"] != nil || body["last_sync_failed"] != false || body["sync_held"] != false {
+		t.Fatalf("before any sync = %v", body)
+	}
+	good := time.Date(2026, 12, 26, 6, 0, 0, 0, time.UTC)
+	finishRun(good, "Success", nil, SyncStats{})
+	recordSyncOutcome()
+	finishRun(good.Add(6*time.Hour), "Error: secret detail", nil, SyncStats{})
+	recordSyncOutcome()
+
+	// A restart clears memory; the outcome must come back from disk.
+	resetRuntimeStateForTest(t)
+	body := health()
+	if body["last_sync_ok"] != good.Format(time.RFC3339) || body["last_sync_failed"] != true {
+		t.Fatalf("after good then failed sync = %v", body)
+	}
+	if strings.Contains(strings.ToLower(body["version"].(string)), "secret") || len(body) != 5 {
+		t.Fatalf("/health = %v, want exactly five fields and no error text", body)
+	}
+}

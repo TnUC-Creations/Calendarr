@@ -42,10 +42,20 @@ func apiHealth(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	jsonOK(w, map[string]interface{}{
+	body := map[string]interface{}{
 		"ok":      true,
 		"version": appVersion,
-	})
+	}
+	if envEnabled(healthStatusEnv) {
+		o := loadSyncOutcome()
+		body["sync_held"] = syncHeld()
+		body["last_sync_failed"] = o.Failed
+		body["last_sync_ok"] = nil
+		if o.LastOK != nil {
+			body["last_sync_ok"] = o.LastOK.Format(time.RFC3339)
+		}
+	}
+	jsonOK(w, body)
 }
 
 func apiHealthFeed(w http.ResponseWriter, r *http.Request) {
@@ -344,6 +354,10 @@ func apiRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !runSyncJob() {
+		if syncHeld() {
+			jsonError(w, http.StatusConflict, syncHeldMessage)
+			return
+		}
 		if op := getOperationState(); op.Active {
 			jsonError(w, http.StatusConflict, operationConflictMessage(op))
 			return

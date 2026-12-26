@@ -271,8 +271,10 @@ func normalizeLoadedConfig(cfg *Config) {
 }
 
 // loadConfig reads config.json on top of defaults so missing bool keys stay true.
-func loadConfig() (Config, error) {
-	cfg := defaultConfig()
+func loadConfig() (cfg Config, err error) {
+	// Runs on every return path, so a missing or damaged file is covered too.
+	defer func() { applyBindAddressOverride(&cfg) }()
+	cfg = defaultConfig()
 	data, err := os.ReadFile(dataPath(configFile))
 	if err != nil {
 		return cfg, err

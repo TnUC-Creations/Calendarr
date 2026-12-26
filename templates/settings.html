@@ -85,6 +85,11 @@
                                             data-bs-content="Local only limits the web interface to this computer. Local network allows other devices on your network to reach it over plain HTTP unless you use your own HTTPS proxy or VPN. A service restart is required after changing this.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
+                                    {{if .BindAddressFixed}}
+                                    <input type="hidden" name="web_bind_address" value="{{.Config.WebBindAddress}}">
+                                    <div class="form-control-plaintext">{{if eq .Config.WebBindAddress "0.0.0.0"}}Local network{{else}}Local only{{end}}</div>
+                                    <div class="form-text">Set by the server, so it can't be changed here.</div>
+                                    {{else}}
                                     <select class="form-select" name="web_bind_address" id="web-bind-address">
                                         <option value="127.0.0.1" {{if ne .Config.WebBindAddress "0.0.0.0"}}selected{{end}}>Local only</option>
                                         <option value="0.0.0.0" {{if eq .Config.WebBindAddress "0.0.0.0"}}selected{{end}} {{if not .Config.WebUIPasswordHash}}disabled{{end}}>Local network{{if not .Config.WebUIPasswordHash}} - set password first{{end}}</option>
@@ -100,6 +105,7 @@
                                     <div id="web-bind-restart-warning" class="form-text text-warning mt-1 d-none">
                                         <i class="bi bi-arrow-clockwise me-1"></i>Restart the Calendarr service after saving for this access change to take effect.
                                     </div>
+                                    {{end}}
                                 </div>
                                 <div class="col-md-3 pb-1 pt-md-4">
                                     <div class="form-check form-switch mb-2">

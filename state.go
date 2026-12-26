@@ -105,6 +105,10 @@ func getOperationState() OperationState {
 func tryBeginOperation(kind, label string) (OperationState, bool) {
 	operationMu.Lock()
 	defer operationMu.Unlock()
+	// Every calendar write runs as a "sync" or "cleanup" operation.
+	if syncHeld() && (kind == "sync" || kind == "cleanup") {
+		return OperationState{Kind: "held"}, false
+	}
 	if operationState.Active {
 		return operationState, false
 	}
@@ -131,6 +135,9 @@ func finishOperation(id int64) {
 }
 
 func operationConflictMessage(op OperationState) string {
+	if op.Kind == "held" {
+		return syncHeldMessage
+	}
 	label := strings.TrimSpace(op.Label)
 	if label == "" {
 		label = "Another operation"

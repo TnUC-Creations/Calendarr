@@ -240,6 +240,13 @@
 </nav>
 
 <div class="main-content">
+    {{if .SyncHeld}}
+    <div class="alert mb-3 d-flex align-items-center gap-2 py-2" role="status"
+         style="background:rgba(210,153,34,0.1); border:1px solid rgba(210,153,34,0.35); font-size:0.88rem;">
+        <i class="bi bi-pause-circle-fill" style="color:#d29922;"></i>
+        <span>Syncing is on hold on this server. Scheduled syncs, Run Now, and cleanup are blocked. Preview still works.</span>
+    </div>
+    {{end}}
     {{if not .CalendarConnected}}
     <div class="alert alert-dismissible fade show mb-3 d-flex align-items-center gap-2 py-2" role="alert"
          style="background:rgba(248,81,73,0.1); border:1px solid rgba(248,81,73,0.3); font-size:0.88rem;">

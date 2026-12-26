@@ -72,10 +72,17 @@ func pruneOldLogs(maxFiles int) {
 // Returns false if a sync was already in progress. Uses tryStartRun so two
 // callers racing in the same instant cannot both launch a worker.
 func runSyncJob() bool {
+	if syncHeld() {
+		logEvent("[Sync] Skipped: syncing is on hold on this server")
+		return false
+	}
 	if !tryStartRun() {
 		return false
 	}
-	safeGo(syncWorker)
+	safeGo(func() {
+		defer recordSyncOutcome()
+		syncWorker()
+	})
 	return true
 }
 
@@ -431,6 +438,9 @@ func startApp() {
 	}
 	logEvent(fmt.Sprintf("[Startup] Calendarr v%s | %s/%s | bind %s:%d | data: %s",
 		appVersion, runtime.GOOS, runtime.GOARCH, cfg.WebBindAddress, cfg.WebPort, dataDirLabel))
+	if syncHeld() {
+		logEvent("[Startup] Syncing is on hold (" + holdSyncEnv + "). Scheduled syncs, Run Now, and cleanup are blocked.")
+	}
 	activeWebPort = cfg.WebPort
 
 	safeGo(backgroundScheduler)

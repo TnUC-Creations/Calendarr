@@ -12,6 +12,11 @@ StateDirectory=calendarr
 StateDirectoryMode=0700
 UMask=0077
 
+# Optional switches; see "Server switches" in the README.
+#Environment=CALENDARR_HOLD_SYNC=1
+#Environment=CALENDARR_BIND_ADDRESS=127.0.0.1
+#Environment=CALENDARR_HEALTH_STATUS=1
+
 # Exit code 75 is Calendarr's Restart Service button. A normal stop stays stopped.
 Restart=on-failure
 RestartSec=3

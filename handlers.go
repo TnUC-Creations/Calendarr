@@ -88,6 +88,7 @@ type PageBase struct {
 	UpdateVersion     string
 	CalendarConnected bool
 	AuthEnabled       bool
+	SyncHeld          bool
 }
 
 func newBase(page string, r *http.Request, w http.ResponseWriter) PageBase {
@@ -103,6 +104,7 @@ func newBase(page string, r *http.Request, w http.ResponseWriter) PageBase {
 		UpdateVersion:     u.LatestVer,
 		CalendarConnected: cfg.GoogleRefreshToken != "",
 		AuthEnabled:       cfg.WebUIPasswordHash != "",
+		SyncHeld:          syncHeld(),
 	}
 }
 
@@ -158,7 +160,8 @@ type HistoryData struct {
 
 type SettingsData struct {
 	PageBase
-	Config Config
+	Config           Config
+	BindAddressFixed bool
 }
 
 type IgnoredData struct {
@@ -425,8 +428,9 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 
 	cfg, _ := loadConfig()
 	render(w, "settings", SettingsData{
-		PageBase: newBase("settings", r, w),
-		Config:   cfg,
+		PageBase:         newBase("settings", r, w),
+		Config:           cfg,
+		BindAddressFixed: bindAddressFixed(),
 	})
 }
 
@@ -638,7 +642,9 @@ func handleRunNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !runSyncJob() {
-		if op := getOperationState(); op.Active {
+		if syncHeld() {
+			setFlash(w, "warning", syncHeldMessage)
+		} else if op := getOperationState(); op.Active {
 			setFlash(w, "warning", operationConflictMessage(op))
 		} else {
 			setFlash(w, "warning", "A sync is already in progress.")

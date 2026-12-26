@@ -96,6 +96,17 @@ ssh -L 5000:127.0.0.1:5000 you@your-server
 
 On Linux, the About page tells you when a new version is out, but you replace the program yourself.
 
+## Server Switches
+
+These environment variables work on Linux and Windows. They win over the Settings page.
+
+| Variable | What it does |
+|---|---|
+| `CALENDARR_HOLD_SYNC=1` | Blocks scheduled syncs, Run Now, and cleanup. Preview still works. Use it while moving to another server. |
+| `CALENDARR_BIND_ADDRESS=127.0.0.1` | Fixes the address the web page listens on and removes the choice from Settings. Use `0.0.0.0` for all networks. |
+| `CALENDARR_HEALTH_STATUS=1` | Adds `sync_held`, `last_sync_ok`, and `last_sync_failed` to `/health`. The public health feed must also be on in Settings. |
+| `CALENDARR_GOOGLE_CLIENT_ID`, `CALENDARR_GOOGLE_CLIENT_SECRET` | Use your own Google sign-in app instead of the built-in one. |
+
 ## Data and Logs
 
 Runtime data is stored in the configured data directory. A normal install uses:
