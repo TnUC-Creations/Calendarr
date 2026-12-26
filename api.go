@@ -10,8 +10,11 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+
+	"google.golang.org/api/calendar/v3"
 )
 
 // jsonOK writes a JSON response with Content-Type set.
@@ -97,6 +100,9 @@ func detailedHealthHistory(entries []HistoryEntry) []HistoryEntry {
 
 // ---- /api/status ------------------------------------------------------------
 
+// instanceID changes at every start, so a page can tell that a restart is done.
+var instanceID = strconv.FormatInt(time.Now().UnixNano(), 36)
+
 func apiStatus(w http.ResponseWriter, r *http.Request) {
 	s := getAppState()
 	var lastRun, nextRun interface{}
@@ -119,6 +125,7 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 		"last_run_changes":   changes,
 		"next_run":           nextRun,
 		"sync_progress":      s.SyncProgress,
+		"instance":           instanceID,
 	})
 }
 
@@ -510,17 +517,19 @@ func apiCalendarTargetsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var saved []CalendarTarget
+	var version string
 	err := mutateConfig(func(c *Config) error {
 		c.CalendarTargets = body.Targets
 		normalizeCalendarTargets(c)
 		saved = c.CalendarTargets
+		version = settingsVersion(*c)
 		return nil
 	})
 	if err != nil {
 		jsonOK(w, map[string]interface{}{"ok": false, "message": err.Error()})
 		return
 	}
-	jsonOK(w, map[string]interface{}{"ok": true, "targets": saved})
+	jsonOK(w, map[string]interface{}{"ok": true, "targets": saved, "settings_version": version})
 }
 
 func apiSettingsSave(w http.ResponseWriter, r *http.Request) {
@@ -537,16 +546,19 @@ func apiSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var restartRequired bool
-	var healthFeedToken string
+	var healthFeedToken, version string
 	err := mutateConfig(func(c *Config) error {
 		oldBind := c.WebBindAddress
 		oldPort := c.WebPort
-		applySettingsForm(c, r)
+		if err := applySettingsForm(c, r); err != nil {
+			return err
+		}
 		if c.WebBindAddress == "0.0.0.0" && c.WebUIPasswordHash == "" {
 			return fmt.Errorf("Set a Web UI password before enabling Local network access.")
 		}
 		restartRequired = oldBind != c.WebBindAddress || oldPort != c.WebPort
 		healthFeedToken = c.HealthFeedToken
+		version = settingsVersion(*c)
 		return nil
 	})
 	if err != nil {
@@ -558,7 +570,21 @@ func apiSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if restartRequired {
 		msg = "Saved. Restart the Calendarr service for Web UI access or port changes to take effect."
 	}
-	jsonOK(w, map[string]interface{}{"ok": true, "message": msg, "restart_required": restartRequired, "health_feed_token": healthFeedToken})
+	jsonOK(w, map[string]interface{}{"ok": true, "message": msg, "restart_required": restartRequired, "health_feed_token": healthFeedToken, "settings_version": version})
+}
+
+// apiSettingsVersion lets a page that was left open check that what it shows is
+// still what is saved.
+func apiSettingsVersion(w http.ResponseWriter, r *http.Request) {
+	cfg, err := loadConfig()
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "Could not read the settings.")
+		return
+	}
+	jsonOK(w, map[string]interface{}{
+		"settings": settingsVersion(cfg),
+		"ignored":  contentVersion(loadIgnoredList()),
+	})
 }
 
 func apiCleanupStatus(w http.ResponseWriter, r *http.Request) {
@@ -595,7 +621,27 @@ func apiRestart(w http.ResponseWriter, r *http.Request) {
 		jsonOK(w, map[string]interface{}{"ok": false, "message": fmt.Sprintf("Restart failed: %v", err)})
 		return
 	}
-	jsonOK(w, map[string]interface{}{"ok": true, "message": "Restart initiated."})
+	releaseIfStillHere(op)
+	resp := map[string]interface{}{"ok": true, "message": "Restart initiated.", "instance": instanceID}
+	if cfg, err := loadConfig(); err == nil && activeWebPort != 0 && cfg.WebPort != activeWebPort {
+		resp["new_port"] = cfg.WebPort
+	}
+	jsonOK(w, resp)
+}
+
+// restartGrace is how long a restart or update may take to end this process.
+var restartGrace = 2 * time.Minute
+
+// releaseIfStillHere lets syncing continue if a restart never happened. The
+// operation would otherwise block every sync until someone restarted by hand.
+func releaseIfStillHere(op OperationState) {
+	time.AfterFunc(restartGrace, func() {
+		if now := getOperationState(); !now.Active || now.ID != op.ID {
+			return
+		}
+		finishOperation(op.ID)
+		logEvent("[System] ERROR: " + op.Label + " did not happen: Calendarr is still running. Restart the service by hand.")
+	})
 }
 
 // ---- /api/stop --------------------------------------------------------------
@@ -661,7 +707,8 @@ func apiUpdateApply(w http.ResponseWriter, r *http.Request) {
 		jsonOK(w, map[string]interface{}{"ok": false, "message": err.Error()})
 		return
 	}
-	jsonOK(w, map[string]interface{}{"ok": true, "message": "Update downloading. The service will restart automatically in a few seconds."})
+	releaseIfStillHere(op)
+	jsonOK(w, map[string]interface{}{"ok": true, "message": "Update downloading. The service will restart automatically in a few seconds.", "instance": instanceID})
 }
 
 // ---- /api/ignored/save ------------------------------------------------------
@@ -688,7 +735,7 @@ func apiIgnoredSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logEvent(fmt.Sprintf("[UI] Ignored shows updated (%d ignored)", len(body.Shows)))
-	jsonOK(w, map[string]interface{}{"ok": true})
+	jsonOK(w, map[string]interface{}{"ok": true, "version": contentVersion(loadIgnoredList())})
 }
 
 // ---- /api/sonarr-shows ------------------------------------------------------
@@ -736,10 +783,7 @@ func apiUpcoming(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, e := range res.Items {
 			title := e.Summary
-			date := ""
-			if e.Start != nil {
-				date = e.Start.Date
-			}
+			date := eventDay(e.Start)
 			kind := upcomingEventKind(title, e.Description, cfg)
 			if kind == "" {
 				continue
@@ -757,6 +801,18 @@ func apiUpcoming(w http.ResponseWriter, r *http.Request) {
 		events = []event{}
 	}
 	jsonOK(w, map[string]interface{}{"events": events, "error": nil})
+}
+
+// eventDay returns the calendar day of an all-day or timed event.
+func eventDay(start *calendar.EventDateTime) string {
+	if start == nil {
+		return ""
+	}
+	if start.Date != "" {
+		return start.Date
+	}
+	day, _, _ := strings.Cut(start.DateTime, "T")
+	return day
 }
 
 func upcomingEventKind(summary, description string, cfg Config) string {

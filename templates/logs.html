@@ -109,7 +109,10 @@ function fetchLogContent() {
     const file = sel ? sel.value : '';
     const url = '/api/logs/content' + (file ? '?file=' + encodeURIComponent(file) : '');
     fetch(url)
-        .then(r => r.json())
+        .then(r => {
+            if (r.status === 401) { location.reload(); throw new Error('signed out'); }
+            return r.json();
+        })
         .then(data => {
             const el = document.getElementById('log-content');
             rawLogContent = data.content || 'No logs yet. Run a sync to generate output.';

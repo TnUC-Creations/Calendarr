@@ -3,11 +3,14 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,6 +18,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -162,11 +166,13 @@ type SettingsData struct {
 	PageBase
 	Config           Config
 	BindAddressFixed bool
+	Version          string
 }
 
 type IgnoredData struct {
 	PageBase
 	Shows []string
+	Version string
 }
 
 type LogFile struct {
@@ -186,6 +192,7 @@ type LoginData struct {
 	SetupMode  bool
 	Error      string
 	CSRFToken  string
+	Remember   bool
 }
 
 type AboutDeps struct {
@@ -399,7 +406,9 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 		err := mutateConfig(func(c *Config) error {
 			oldBind := c.WebBindAddress
 			oldPort := c.WebPort
-			applySettingsForm(c, r)
+			if err := applySettingsForm(c, r); err != nil {
+				return err
+			}
 			if c.WebBindAddress == "0.0.0.0" && c.WebUIPasswordHash == "" {
 				bindBlocked = true
 				return fmt.Errorf("Set a Web UI password before enabling Local network access.")
@@ -431,6 +440,7 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 		PageBase:         newBase("settings", r, w),
 		Config:           cfg,
 		BindAddressFixed: bindAddressFixed(),
+		Version:          settingsVersion(cfg),
 	})
 }
 
@@ -444,7 +454,31 @@ func parseSettingsRequest(r *http.Request) error {
 	return r.ParseForm()
 }
 
-func applySettingsForm(cfg *Config, r *http.Request) {
+// applySettingsForm copies the form into cfg. An error means nothing should be
+// saved: a bad port would stop the web page from opening at the next start.
+func applySettingsForm(cfg *Config, r *http.Request) error {
+	port, interval := cfg.WebPort, cfg.RunIntervalHours
+	if v := strings.TrimSpace(r.FormValue("web_port")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || !validWebPort(n) {
+			return fmt.Errorf("Web UI Port must be a number from 1 to 65535.")
+		}
+		port = n
+	}
+	if port != cfg.WebPort && port != activeWebPort {
+		if err := portAvailable(port); err != nil {
+			return fmt.Errorf("Port %d can't be used: %v", port, err)
+		}
+	}
+	if v := strings.TrimSpace(r.FormValue("run_interval_hours")); v != "" {
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(n >= 0.5 && n <= 8760) {
+			return fmt.Errorf("Run Interval must be from 0.5 to 8760 hours.")
+		}
+		interval = n
+	}
+	cfg.WebPort, cfg.RunIntervalHours = port, interval
+
 	cfg.UseRadarr = r.FormValue("use_radarr") != ""
 	cfg.UseSonarr = r.FormValue("use_sonarr") != ""
 	cfg.UseSteam = r.FormValue("use_steam") != ""
@@ -497,8 +531,6 @@ func applySettingsForm(cfg *Config, r *http.Request) {
 	cfg.MovieTheaterTemplate = strings.TrimSpace(r.FormValue("movie_theater_template"))
 	cfg.MovieDigitalTemplate = strings.TrimSpace(r.FormValue("movie_digital_template"))
 	cfg.EpisodeTemplate = strings.TrimSpace(r.FormValue("episode_template"))
-	fmt.Sscanf(r.FormValue("run_interval_hours"), "%f", &cfg.RunIntervalHours)
-	fmt.Sscanf(r.FormValue("web_port"), "%d", &cfg.WebPort)
 	fmt.Sscanf(r.FormValue("radarr_theater_day_offset"), "%d", &cfg.RadarrTheaterDayOffset)
 	fmt.Sscanf(r.FormValue("radarr_digital_day_offset"), "%d", &cfg.RadarrDigitalDayOffset)
 	fmt.Sscanf(r.FormValue("sonarr_day_offset"), "%d", &cfg.SonarrDayOffset)
@@ -516,6 +548,35 @@ func applySettingsForm(cfg *Config, r *http.Request) {
 	if cfg.MaxHistoryEntries <= 0 {
 		cfg.MaxHistoryEntries = 2000
 	}
+	return nil
+}
+
+// portAvailable tries a port before it is saved. A port that can't be opened
+// would leave Calendarr without a web page, or not running, after a restart.
+func portAvailable(port int) error {
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return err
+	}
+	return l.Close()
+}
+
+// settingsVersion identifies the settings a page was drawn with, so an old tab
+// can tell that they changed elsewhere before it saves over them.
+func settingsVersion(cfg Config) string {
+	normalizeLoadedConfig(&cfg)
+	applyBindAddressOverride(&cfg)
+	cfg.WebUIPasswordHash = ""
+	cfg.GoogleRefreshToken = ""
+	cfg.HealthFeedToken = ""
+	cfg.LastUpdatePushoverTag = ""
+	return contentVersion(cfg)
+}
+
+func contentVersion(v interface{}) string {
+	data, _ := json.Marshal(v)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:8])
 }
 
 func formHasPrefix(r *http.Request, prefix string) bool {
@@ -535,9 +596,11 @@ func formHasPrefix(r *http.Request, prefix string) bool {
 }
 
 func handleIgnored(w http.ResponseWriter, r *http.Request) {
+	shows := loadIgnoredList()
 	render(w, "ignored", IgnoredData{
 		PageBase: newBase("ignored", r, w),
-		Shows:    loadIgnoredList(),
+		Shows:    shows,
+		Version:  contentVersion(shows),
 	})
 }
 
@@ -830,7 +893,7 @@ func handleHistoryClear(w http.ResponseWriter, r *http.Request) {
 
 // renderLogin renders the standalone login template. setupMode is true when no
 // password is configured yet (first-time setup flow on a LAN-bound install).
-func renderLogin(w http.ResponseWriter, setupMode bool, errMsg string) {
+func renderLogin(w http.ResponseWriter, setupMode, remember bool, errMsg string) {
 	t, ok := pageTemplates["login"]
 	if !ok {
 		http.Error(w, "template not found: login", 500)
@@ -840,6 +903,7 @@ func renderLogin(w http.ResponseWriter, setupMode bool, errMsg string) {
 	if err := t.ExecuteTemplate(w, "login", LoginData{
 		AppVersion: appVersion,
 		SetupMode:  setupMode,
+		Remember:   remember,
 		Error:      errMsg,
 		CSRFToken:  csrfToken,
 	}); err != nil {
@@ -857,12 +921,12 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		renderLogin(w, setupMode, "")
+		renderLogin(w, setupMode, false, "")
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		renderLogin(w, setupMode, "Could not read form.")
+		renderLogin(w, setupMode, false, "Could not read form.")
 		return
 	}
 
@@ -871,27 +935,27 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		newPass := r.FormValue("new_password")
 		confirm := r.FormValue("confirm_password")
 		if newPass != confirm {
-			renderLogin(w, true, "Passwords do not match.")
+			renderLogin(w, true, remember, "Passwords do not match.")
 			return
 		}
 		if len(newPass) < minPasswordLen {
-			renderLogin(w, true, fmt.Sprintf("Password must be at least %d characters.", minPasswordLen))
+			renderLogin(w, true, remember, fmt.Sprintf("Password must be at least %d characters.", minPasswordLen))
 			return
 		}
 		if len(newPass) > maxPasswordLen {
-			renderLogin(w, true, fmt.Sprintf("Password must be no more than %d characters.", maxPasswordLen))
+			renderLogin(w, true, remember, fmt.Sprintf("Password must be no more than %d characters.", maxPasswordLen))
 			return
 		}
 		hash, err := hashPassword(newPass)
 		if err != nil {
-			renderLogin(w, true, "Could not hash password: "+err.Error())
+			renderLogin(w, true, remember, "Could not hash password: "+err.Error())
 			return
 		}
 		if err := mutateConfig(func(c *Config) error {
 			c.WebUIPasswordHash = hash
 			return nil
 		}); err != nil {
-			renderLogin(w, true, "Could not save password: "+err.Error())
+			renderLogin(w, true, remember, "Could not save password: "+err.Error())
 			return
 		}
 		logEvent("[Auth] Web UI password set")
@@ -903,7 +967,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	if wait := authThrottleDelay(r.RemoteAddr); wait > 0 {
 		appLog("[Auth] Login throttled from %s", r.RemoteAddr)
-		renderLogin(w, false, fmt.Sprintf("Too many failed attempts. Try again in %s.", wait))
+		renderLogin(w, false, remember, fmt.Sprintf("Too many failed attempts. Try again in %s.", wait))
 		return
 	}
 
@@ -912,10 +976,10 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		wait := recordLoginFailure(r.RemoteAddr)
 		appLog("[Auth] Failed login from %s", r.RemoteAddr)
 		if wait > 0 {
-			renderLogin(w, false, fmt.Sprintf("Too many failed attempts. Try again in %s.", wait))
+			renderLogin(w, false, remember, fmt.Sprintf("Too many failed attempts. Try again in %s.", wait))
 			return
 		}
-		renderLogin(w, false, "Incorrect password.")
+		renderLogin(w, false, remember, "Incorrect password.")
 		return
 	}
 	recordLoginSuccess(r.RemoteAddr)

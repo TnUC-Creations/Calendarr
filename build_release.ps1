@@ -44,41 +44,56 @@ if (-not (Test-Path -LiteralPath $signingKeyPath)) {
     throw "Missing $SigningKeyFile. Run .\build_release.ps1 -GenerateSigningKey once, then back up the generated private key outside the repo."
 }
 
+# Runs a build step and stops the release if it fails. A failed step would
+# otherwise leave an older file in place, which would then be signed.
+function Invoke-Step([string]$What, [scriptblock]$Step) {
+    & $Step
+    if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE). Nothing was released." }
+}
+
 $originalAuth = Get-Content -Raw -LiteralPath $authPath
 if ($originalAuth -notlike "*$placeholder*") {
     throw "auth.go does not contain the release secret placeholder. Refusing to build."
 }
 
+# The secret goes into a temporary copy of auth.go, never into the repo.
+$buildTemp = Join-Path ([IO.Path]::GetTempPath()) ("calendarr-build-" + [guid]::NewGuid().ToString("N"))
+$overlay = Join-Path $buildTemp "overlay.json"
+$utf8 = New-Object Text.UTF8Encoding($false)
+
 try {
-    $patchedAuth = $originalAuth.Replace($placeholder, $secret)
-    Set-Content -LiteralPath $authPath -Value $patchedAuth -NoNewline
+    New-Item -ItemType Directory -Path $buildTemp | Out-Null
+    $patchedPath = Join-Path $buildTemp "auth.go"
+    $source = [IO.File]::ReadAllText($authPath)
+    [IO.File]::WriteAllText($patchedPath, $source.Replace($placeholder, $secret), $utf8)
+    [IO.File]::WriteAllText($overlay, (@{ Replace = @{ $authPath = $patchedPath } } | ConvertTo-Json), $utf8)
 
     Push-Location $repoRoot
     try {
         $env:GOCACHE = Join-Path $repoRoot ".gocache"
+        Remove-Item -LiteralPath $exePath, $checksumPath, $signaturePath -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $exePath) { throw "The old calendarr.exe is in use, so it can't be replaced." }
         if (-not $SkipTests) {
-            go test ./...
+            Invoke-Step "Tests" { go test ./... }
         }
-        go build -trimpath -ldflags="-H windowsgui" -o $exePath .
+        Invoke-Step "Windows build" { go build -trimpath -overlay $overlay -ldflags="-H windowsgui" -o $exePath . }
         Get-FileHash -Algorithm SHA256 $exePath |
             ForEach-Object { "$($_.Hash.ToLower())  calendarr.exe" } |
             Set-Content -LiteralPath $checksumPath -NoNewline
-        go run ./tools/release_signer -key $signingKeyPath -in $exePath -out $signaturePath
+        Invoke-Step "Signing" { go run ./tools/release_signer -key $signingKeyPath -in $exePath -out $signaturePath }
 
         if ($BuildLinux) {
             Remove-Item -LiteralPath $linuxPath, "$linuxPath.sha256", "$linuxPath.sig" -Force -ErrorAction SilentlyContinue
             $env:GOOS = "linux"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
             try {
-                go build -trimpath -o $linuxPath .
-                if ($LASTEXITCODE -ne 0) { throw "Linux build failed." }
+                Invoke-Step "Linux build" { go build -trimpath -overlay $overlay -o $linuxPath . }
             }
             finally {
                 Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
             }
             $linuxHash = (Get-FileHash -Algorithm SHA256 $linuxPath).Hash.ToLower()
             Set-Content -LiteralPath "$linuxPath.sha256" -Value "$linuxHash  calendarr-linux-amd64" -NoNewline
-            go run ./tools/release_signer -key $signingKeyPath -in $linuxPath -out "$linuxPath.sig"
-            if ($LASTEXITCODE -ne 0) { throw "Signing the Linux build failed." }
+            Invoke-Step "Signing the Linux build" { go run ./tools/release_signer -key $signingKeyPath -in $linuxPath -out "$linuxPath.sig" }
         }
 
         if ($BuildInstaller) {
@@ -87,7 +102,7 @@ try {
             if (-not (Test-Path -LiteralPath $isccPath)) {
                 throw "ISCC.exe was not found. Install Inno Setup 6 or add ISCC.exe to PATH."
             }
-            & $isccPath $installerScriptPath
+            Invoke-Step "Installer build" { & $isccPath $installerScriptPath }
         }
     }
     finally {
@@ -95,12 +110,7 @@ try {
     }
 }
 finally {
-    Set-Content -LiteralPath $authPath -Value $originalAuth -NoNewline
-}
-
-$postBuildAuth = Get-Content -Raw -LiteralPath $authPath
-if ($postBuildAuth -notlike "*$placeholder*") {
-    throw "auth.go was not restored to the placeholder."
+    Remove-Item -LiteralPath $buildTemp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if ($BuildInstaller) {

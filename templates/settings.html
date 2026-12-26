@@ -1,9 +1,14 @@
 {{define "content"}}
+<style>
+    /* Stay below the fixed top bar on phones. */
+    #settings-save-bar { top: 0; }
+    @media (max-width: 767.98px) { #settings-save-bar { top: 56px; } }
+</style>
 <h2 class="page-title"><i class="bi bi-gear-fill"></i> Settings</h2>
 
 <form method="post" action="/settings" id="settings-form" novalidate>
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-    <div class="mb-3 sticky-top py-2" style="top:0; z-index:1010; background:var(--bg); border-bottom:1px solid var(--border);">
+    <div class="mb-3 sticky-top py-2" id="settings-save-bar" style="z-index:1010; background:var(--bg-deep); border-bottom:1px solid var(--border);">
         <button type="submit" class="btn btn-primary px-4" id="save-btn-top">
             <i class="bi bi-save-fill"></i> Save Settings
         </button>
@@ -56,25 +61,25 @@
                         <div class="card-body">
                             <div class="row g-3 align-items-start">
                                 <div class="col-md-3">
-                                    <label class="form-label">
+                                    <label class="form-label" for="run_interval_hours">
                                         Run Interval (hours)
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Run Interval"
                                             data-bs-content="How often the app syncs with Radarr and Sonarr. A value of 6 means once every 6 hours. Minimum is 0.5 (every 30 minutes).">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="number" class="form-control" name="run_interval_hours"
+                                    <input id="run_interval_hours" type="number" class="form-control" name="run_interval_hours"
                                            value="{{.Config.RunIntervalHours}}" min="0.5" step="0.5">
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">
+                                    <label class="form-label" for="web_port">
                                         Web UI Port
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Web UI Port"
                                             data-bs-content="The port for accessing this interface. Default is 5000. A service restart is required after changing this.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="number" class="form-control" name="web_port"
+                                    <input id="web_port" type="number" class="form-control" name="web_port"
                                            value="{{.Config.WebPort}}" min="1024" max="65535">
                                 </div>
                                 <div class="col-md-3">
@@ -145,25 +150,25 @@
                         <div class="card-body">
                             <div class="row g-3 align-items-end">
                                 <div class="col-md-3">
-                                    <label class="form-label">
+                                    <label class="form-label" for="max_log_files">
                                         Max Log Files
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Max Log Files"
                                             data-bs-content="How many daily log files to keep in the logs/ folder. Oldest files are pruned automatically after each sync. Default is 30 (about one month).">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="number" class="form-control" name="max_log_files"
+                                    <input id="max_log_files" type="number" class="form-control" name="max_log_files"
                                            value="{{.Config.MaxLogFiles}}" min="1" max="365">
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">
+                                    <label class="form-label" for="max_history_entries">
                                         Max History Entries
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Max History Entries"
                                             data-bs-content="Maximum number of entries kept in the history log. Oldest entries are removed as new ones are added. Default is 2000.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="number" class="form-control" name="max_history_entries"
+                                    <input id="max_history_entries" type="number" class="form-control" name="max_history_entries"
                                            value="{{.Config.MaxHistoryEntries}}" min="100" max="50000">
                                 </div>
                                 <div class="col-md-6 d-flex align-items-end pb-1">
@@ -203,24 +208,24 @@
                         </div>
                         <div class="card-body">
                             <div class="mb-3">
-                                <label class="form-label">URL
+                                <label class="form-label" for="radarr_url">URL
                                     <button type="button" class="help-btn" data-bs-toggle="popover"
                                         data-bs-placement="right" data-bs-title="Radarr URL"
                                         data-bs-content="The full URL to your Radarr API including /api/v3. If Radarr is on the same machine: http://localhost:7878/api/v3">
                                         <i class="bi bi-question-circle"></i></button>
                                 </label>
-                                <input type="text" class="form-control" name="radarr_url"
+                                <input id="radarr_url" type="text" class="form-control" name="radarr_url"
                                        value="{{.Config.RadarrURL}}" placeholder="http://localhost:7878/api/v3">
                             </div>
                             <div class="mb-3">
-                                <label class="form-label">API Key
+                                <label class="form-label" for="radarr_api_key">API Key
                                     <button type="button" class="help-btn" data-bs-toggle="popover"
                                         data-bs-placement="right" data-bs-title="Radarr API Key"
                                         data-bs-content="Found in Radarr → Settings → General → Security → API Key.">
                                         <i class="bi bi-question-circle"></i></button>
                                 </label>
                                 <div class="input-group">
-                                    <input type="password" class="form-control font-monospace" name="radarr_api_key"
+                                    <input id="radarr_api_key" type="password" class="form-control font-monospace" name="radarr_api_key"
                                            value="{{.Config.RadarrAPIKey}}" autocomplete="off">
                                     <button type="button" class="btn btn-outline-secondary" onclick="toggleSecret(this)" tabindex="-1" title="Show/hide">
                                         <i class="bi bi-eye"></i>
@@ -229,25 +234,25 @@
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-6">
-                                    <label class="form-label">
+                                    <label class="form-label" for="radarr_theater_day_offset">
                                         Theater Offset
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Theater Offset"
                                             data-bs-content="Adjusts Radarr theater release dates before writing to Google Calendar. Use -2 to move back two days, 2 to move forward two days, or 0 for no change.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="number" class="form-control" name="radarr_theater_day_offset"
+                                    <input id="radarr_theater_day_offset" type="number" class="form-control" name="radarr_theater_day_offset"
                                            value="{{.Config.RadarrTheaterDayOffset}}" min="-30" max="30" step="1">
                                 </div>
                                 <div class="col-6">
-                                    <label class="form-label">
+                                    <label class="form-label" for="radarr_digital_day_offset">
                                         Digital Offset
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Digital Offset"
                                             data-bs-content="Adjusts Radarr digital release dates before writing to Google Calendar. Physical release dates still use the Digital Release event when Radarr has no digital date. Use -2 to move back two days, 2 to move forward two days, or 0 for no change.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="number" class="form-control" name="radarr_digital_day_offset"
+                                    <input id="radarr_digital_day_offset" type="number" class="form-control" name="radarr_digital_day_offset"
                                            value="{{.Config.RadarrDigitalDayOffset}}" min="-30" max="30" step="1">
                                 </div>
                             </div>
@@ -292,24 +297,24 @@
                         </div>
                         <div class="card-body">
                             <div class="mb-3">
-                                <label class="form-label">URL
+                                <label class="form-label" for="sonarr_url">URL
                                     <button type="button" class="help-btn" data-bs-toggle="popover"
                                         data-bs-placement="right" data-bs-title="Sonarr URL"
                                         data-bs-content="The full URL to your Sonarr API including /api/v3. If Sonarr is on the same machine: http://localhost:8989/api/v3">
                                         <i class="bi bi-question-circle"></i></button>
                                 </label>
-                                <input type="text" class="form-control" name="sonarr_url"
+                                <input id="sonarr_url" type="text" class="form-control" name="sonarr_url"
                                        value="{{.Config.SonarrURL}}" placeholder="http://localhost:8989/api/v3">
                             </div>
                             <div class="mb-3">
-                                <label class="form-label">API Key
+                                <label class="form-label" for="sonarr_api_key">API Key
                                     <button type="button" class="help-btn" data-bs-toggle="popover"
                                         data-bs-placement="right" data-bs-title="Sonarr API Key"
                                         data-bs-content="Found in Sonarr → Settings → General → Security → API Key.">
                                         <i class="bi bi-question-circle"></i></button>
                                 </label>
                                 <div class="input-group">
-                                    <input type="password" class="form-control font-monospace" name="sonarr_api_key"
+                                    <input id="sonarr_api_key" type="password" class="form-control font-monospace" name="sonarr_api_key"
                                            value="{{.Config.SonarrAPIKey}}" autocomplete="off">
                                     <button type="button" class="btn btn-outline-secondary" onclick="toggleSecret(this)" tabindex="-1" title="Show/hide">
                                         <i class="bi bi-eye"></i>
@@ -317,14 +322,14 @@
                                 </div>
                             </div>
                             <div>
-                                <label class="form-label">
+                                <label class="form-label" for="sonarr_day_offset">
                                     Episode Offset
                                     <button type="button" class="help-btn" data-bs-toggle="popover"
                                         data-bs-placement="right" data-bs-title="Episode Offset"
                                         data-bs-content="Adjusts Sonarr episode air dates before writing to Google Calendar. Use -2 to move back two days, 2 to move forward two days, or 0 for no change.">
                                         <i class="bi bi-question-circle"></i></button>
                                 </label>
-                                <input type="number" class="form-control" name="sonarr_day_offset"
+                                <input id="sonarr_day_offset" type="number" class="form-control" name="sonarr_day_offset"
                                        value="{{.Config.SonarrDayOffset}}" min="-30" max="30" step="1">
                             </div>
                         </div>
@@ -350,24 +355,24 @@
                         <div class="card-body">
                             <div class="row g-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Steam ID or Profile URL
+                                    <label class="form-label" for="steam_id">Steam ID or Profile URL
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Steam ID"
                                             data-bs-content="Enter your public 17-digit Steam64 ID (starts with 7656) or your Steam community /profiles/ URL. Vanity /id/ URLs are not supported.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="text" class="form-control" name="steam_id"
+                                    <input id="steam_id" type="text" class="form-control" name="steam_id"
                                            value="{{.Config.SteamID}}"
                                            placeholder="76561198000000000 or steamcommunity.com/profiles/76561198000000000">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Event Title Template
+                                    <label class="form-label" for="steam_template">Event Title Template
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Event Title Template"
                                             data-bs-content="Use {title} for the game name. Example: '{title} - Steam Release' becomes 'Half-Life 3 - Steam Release'.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
-                                    <input type="text" class="form-control font-monospace" name="steam_template"
+                                    <input id="steam_template" type="text" class="form-control font-monospace" name="steam_template"
                                            value="{{.Config.SteamTemplate}}"
                                            placeholder="{title} - Steam Release">
                                     <div class="form-text">Variables: <code>{title}</code></div>
@@ -390,22 +395,22 @@
                         <div class="card-body">
                             <div class="row g-3">
                                 <div class="col-md-4">
-                                    <label class="form-label">Movie — Theater Release</label>
-                                    <input type="text" class="form-control font-monospace" name="movie_theater_template"
+                                    <label class="form-label" for="movie_theater_template">Movie — Theater Release</label>
+                                    <input id="movie_theater_template" type="text" class="form-control font-monospace" name="movie_theater_template"
                                            value="{{.Config.MovieTheaterTemplate}}"
                                            placeholder="{title} Theater Release">
                                     <div class="form-text">Variables: <code>{title}</code></div>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">Movie — Digital Release</label>
-                                    <input type="text" class="form-control font-monospace" name="movie_digital_template"
+                                    <label class="form-label" for="movie_digital_template">Movie — Digital Release</label>
+                                    <input id="movie_digital_template" type="text" class="form-control font-monospace" name="movie_digital_template"
                                            value="{{.Config.MovieDigitalTemplate}}"
                                            placeholder="{title} Digital Release">
                                     <div class="form-text">Variables: <code>{title}</code></div>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">TV Episode</label>
-                                    <input type="text" class="form-control font-monospace" name="episode_template"
+                                    <label class="form-label" for="episode_template">TV Episode</label>
+                                    <input id="episode_template" type="text" class="form-control font-monospace" name="episode_template"
                                            value="{{.Config.EpisodeTemplate}}"
                                            placeholder="{title} S{season:02d}E{episode:02d}">
                                     <div class="form-text">Variables: <code>{title}</code> <code>{season:02d}</code> <code>{episode:02d}</code></div>
@@ -536,14 +541,14 @@
                         <div class="card-body">
                             <div class="row g-3 align-items-end">
                                 <div class="col-md-4">
-                                    <label class="form-label">App Token
+                                    <label class="form-label" for="pushover_app_token">App Token
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Pushover App Token" data-bs-html="true"
                                             data-bs-content="The API token for your Pushover application.&lt;br&gt;&lt;br&gt;Log in at &lt;strong&gt;pushover.net&lt;/strong&gt; → scroll to &lt;strong&gt;Your Applications&lt;/strong&gt; → &lt;strong&gt;Create an Application/API Token&lt;/strong&gt;.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
                                     <div class="input-group">
-                                        <input type="password" class="form-control font-monospace" name="pushover_app_token"
+                                        <input id="pushover_app_token" type="password" class="form-control font-monospace" name="pushover_app_token"
                                                value="{{.Config.PushoverToken}}" autocomplete="off">
                                         <button type="button" class="btn btn-outline-secondary" onclick="toggleSecret(this)" tabindex="-1" title="Show/hide">
                                             <i class="bi bi-eye"></i>
@@ -551,14 +556,14 @@
                                     </div>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">User Key
+                                    <label class="form-label" for="pushover_user_key">User Key
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Pushover User Key"
                                             data-bs-content="Your personal Pushover user key. Found at the top of the pushover.net dashboard after logging in, labelled Your User Key.">
                                             <i class="bi bi-question-circle"></i></button>
                                     </label>
                                     <div class="input-group">
-                                        <input type="password" class="form-control font-monospace" name="pushover_user_key"
+                                        <input id="pushover_user_key" type="password" class="form-control font-monospace" name="pushover_user_key"
                                                value="{{.Config.PushoverUser}}" autocomplete="off">
                                         <button type="button" class="btn btn-outline-secondary" onclick="toggleSecret(this)" tabindex="-1" title="Show/hide">
                                             <i class="bi bi-eye"></i>
@@ -566,9 +571,9 @@
                                     </div>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">Notification Sound</label>
+                                    <label class="form-label" for="pushover_sound">Notification Sound</label>
                                     {{$snd := .Config.PushoverSound}}
-                                    <select class="form-select" name="pushover_sound">
+                                    <select id="pushover_sound" class="form-select" name="pushover_sound">
                                         <option value="pushover"     {{if eq $snd "pushover"}}selected{{end}}>Pushover</option>
                                         <option value="bike"         {{if eq $snd "bike"}}selected{{end}}>Bike</option>
                                         <option value="bugle"        {{if eq $snd "bugle"}}selected{{end}}>Bugle</option>
@@ -659,7 +664,7 @@
                             <div class="row g-3 align-items-end">
                                 {{if .Config.WebUIPasswordHash}}
                                 <div class="col-md-3">
-                                    <label class="form-label">
+                                    <label class="form-label" for="webui-old-password">
                                         Current Password
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="Current Password"
@@ -677,7 +682,7 @@
                                 </div>
                                 {{end}}
                                 <div class="col-md-3">
-                                    <label class="form-label">
+                                    <label class="form-label" for="webui-new-password">
                                         New Password
                                         <button type="button" class="help-btn" data-bs-toggle="popover"
                                             data-bs-placement="right" data-bs-title="New Password"
@@ -694,7 +699,7 @@
                                     </div>
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">Confirm New Password</label>
+                                    <label class="form-label" for="webui-confirm-password">Confirm New Password</label>
                                     <div class="input-group">
                                         <input type="password" class="form-control" id="webui-confirm-password"
                                                autocomplete="new-password" minlength="8" maxlength="72">
@@ -851,14 +856,16 @@ const TAB_HASHES = {
     '#security-backup': '#tab-security-backup',
 };
 
-(function activateTabFromHash() {
+function activateTabFromHash() {
     const target = TAB_HASHES[window.location.hash];
     if (!target) return;
     const btn = document.querySelector(`[data-bs-target="${target}"]`);
     if (btn && window.bootstrap && bootstrap.Tab) {
         bootstrap.Tab.getOrCreateInstance(btn).show();
     }
-})();
+}
+activateTabFromHash();
+window.addEventListener('hashchange', activateTabFromHash);
 
 document.querySelectorAll('#settings-tabs button[data-bs-toggle="tab"]').forEach(btn => {
     btn.addEventListener('shown.bs.tab', e => {
@@ -913,6 +920,10 @@ const webUIPasswordSet = {{if .Config.WebUIPasswordHash}}true{{else}}false{{end}
 let autosaveTimer = null;
 let settingsDirty = false;
 let settingsSaving = false;
+let settingsEdits = 0;           // counts edits, to spot ones made during a save
+let settingsSaveAgain = false;   // an edit arrived while a save was running
+let settingsSubmitting = false;  // the whole form is being sent
+let settingsVersion = '{{.Version}}';
 
 function setSaveStatus(text, kind = 'muted') {
     if (!saveStatusEl) return;
@@ -928,8 +939,10 @@ function updateWebBindRestartWarning() {
 }
 
 function autosaveSettingsNow() {
-    if (!settingsForm || !settingsDirty || settingsSaving) return Promise.resolve();
+    if (!settingsForm || !settingsDirty || settingsSubmitting) return Promise.resolve();
+    if (settingsSaving) { settingsSaveAgain = true; return Promise.resolve(); }
     clearTimeout(autosaveTimer);
+    const sentEdits = settingsEdits;
     settingsSaving = true;
     setSaveStatus('Saving...', 'muted');
     document.querySelectorAll('.calendar-color-select').forEach(select => { select.disabled = false; });
@@ -941,23 +954,44 @@ function autosaveSettingsNow() {
         .then(r => r.json())
         .then(data => {
             if (!data.ok) throw new Error(data.message || 'Save failed');
-            settingsDirty = false;
+            if (settingsEdits === sentEdits) settingsDirty = false;
+            settingsVersion = data.settings_version;
             const feedToken = document.getElementById('health-feed-token');
             if (feedToken && data.health_feed_token) feedToken.value = data.health_feed_token;
             setSaveStatus(data.message || 'Saved', data.restart_required ? 'warning' : 'success');
         })
         .catch(err => {
-            setSaveStatus('Save failed', 'danger');
-            console.error('Autosave failed:', err);
+            settingsSaveAgain = false;
+            setSaveStatus('Not saved. ' + err.message, 'danger');
         })
         .finally(() => {
             settingsSaving = false;
             document.querySelectorAll('.source-toggle').forEach(toggle => toggleTargetColorState(toggle));
+            if (settingsSaveAgain) { settingsSaveAgain = false; return autosaveSettingsNow(); }
         });
 }
 
+// A tab left open can show old settings. Reload it before it saves over newer ones.
+function checkSettingsFresh() {
+    if (document.visibilityState !== 'visible' || settingsSaving || settingsSubmitting) return;
+    fetch('/api/settings/version')
+        .then(r => (r.status === 401 ? { settings: '' } : r.json()))
+        .then(now => {
+            if (now.settings === undefined || now.settings === settingsVersion || settingsSaving || targetSavesWaiting) return;
+            if (settingsDirty) {
+                setSaveStatus('Settings were changed somewhere else. Reload this page before you save.', 'warning');
+                return;
+            }
+            location.reload();
+        })
+        .catch(() => {});
+}
+document.addEventListener('visibilitychange', checkSettingsFresh);
+window.addEventListener('pageshow', e => { if (e.persisted) checkSettingsFresh(); });
+
 function scheduleAutosave(delay = 800) {
     settingsDirty = true;
+    settingsEdits++;
     setSaveStatus('Unsaved changes', 'warning');
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(() => autosaveSettingsNow(), delay);
@@ -1087,7 +1121,21 @@ settingsForm.addEventListener('submit', function(e) {
         valid = false;
     }
 
-    if (!valid) { e.preventDefault(); return; }
+    if (!valid) {
+        e.preventDefault();
+        // The marked field can be on another tab, so open it.
+        const first = settingsForm.querySelector('.is-invalid');
+        const tab = first && document.querySelector(`[data-bs-target="#${first.closest('.tab-pane').id}"]`);
+        if (tab) {
+            tab.addEventListener('shown.bs.tab', () => first.focus(), { once: true });
+            bootstrap.Tab.getOrCreateInstance(tab).show();
+            first.focus();
+        }
+        setSaveStatus('Not saved. Fix the marked fields first.', 'danger');
+        return;
+    }
+    settingsSubmitting = true;
+    clearTimeout(autosaveTimer);
 
     document.querySelectorAll('.calendar-color-select').forEach(select => { select.disabled = false; });
     document.querySelectorAll('#save-btn-top').forEach(btn => {
@@ -1106,6 +1154,7 @@ settingsForm.addEventListener('input', function(e) {
     if (excludesAutosave(e.target)) return;
     if (e.target.matches('input[type="text"], input[type="password"], input[type="number"], select')) {
         settingsDirty = true;
+        settingsEdits++;
         setSaveStatus('Unsaved changes', 'warning');
     }
 });
@@ -1120,7 +1169,7 @@ settingsForm.addEventListener('focusout', function(e) {
 updateWebBindRestartWarning();
 
 window.addEventListener('beforeunload', function(e) {
-    if (!settingsDirty && !settingsSaving) return;
+    if (settingsSubmitting || (!settingsDirty && !settingsSaving)) return;
     autosaveSettingsOnUnload();
     e.preventDefault();
     e.returnValue = '';
@@ -1169,14 +1218,20 @@ function renderCalendarTargets(rows) {
     let html = '';
     rows.forEach((row, i) => {
         const options = availableCalendars.map(cal => {
-            const selected = cal.id === row.id || (!row.id && cal.primary) ? 'selected' : '';
+            const selected = cal.id === row.id || ((row.id === 'primary' || (!row.id && i === 0)) && cal.primary) ? 'selected' : '';
             const label = cal.primary ? `${cal.name} (Primary)` : cal.name;
             return `<option value="${escapeHtml(cal.id)}" data-name="${escapeHtml(cal.name)}" ${selected}>${escapeHtml(label)}</option>`;
         }).join('');
+        // Never fall back to some other calendar: keep one Google didn't list,
+        // and leave a new row empty until a calendar is chosen.
+        const listed = !row.id || availableCalendars.some(cal => cal.id === row.id || (row.id === 'primary' && cal.primary));
+        const extra = !listed
+            ? `<option value="${escapeHtml(row.id)}" data-name="${escapeHtml(row.name)}" selected>${escapeHtml(row.name || row.id)} (not in your Google list)</option>`
+            : (!row.id && i > 0 ? '<option value="" data-name="" selected>Choose a calendar...</option>' : '');
         html += `<div class="row g-2 align-items-center mb-2 calendar-target-row">
             <div class="col-md-6 col-lg-2">
                 <select class="form-select calendar-target-select" name="calendar_target_id_${i}" onchange="changeTargetCalendar(this, ${i})">
-                    ${options}
+                    ${extra}${options}
                 </select>
                 <input type="hidden" name="calendar_target_name_${i}" value="${escapeHtml(row.name)}">
             </div>
@@ -1285,15 +1340,18 @@ function toggleTargetSource(toggle) {
     const select = wrap ? wrap.querySelector('.calendar-color-select') : null;
     if (select) select.disabled = !toggle.checked;
     calendarTargetRows = rows;
-    saveCalendarTargets(rows);
-    if (!toggle.checked && wasEnabled && rowState.id) {
-        showTargetAction({
-            kind: 'toggle-cleanup',
-            calendarID: rowState.id,
-            sources: [source],
-            message: `${sourceLabel(source)} was turned off for ${rowState.name || rowState.id}. Delete existing ${sourceLabel(source)} events from that calendar?`,
-        });
-    }
+    saveCalendarTargets(rows)
+        .then(() => {
+            // The server can keep a source on, so ask only if it is really off.
+            if (toggle.checked || !wasEnabled || !rowState.id) return;
+            showTargetAction({
+                kind: 'toggle-cleanup',
+                calendarID: rowState.id,
+                sources: [source],
+                message: `${sourceLabel(source)} was turned off for ${rowState.name || rowState.id}. Delete existing ${sourceLabel(source)} events from that calendar?`,
+            });
+        })
+        .catch(() => {});
 }
 
 function toggleTargetColorState(toggle) {
@@ -1306,7 +1364,7 @@ function changeTargetCalendar(select, index) {
     syncTargetName(select);
     const rows = currentTargetRows();
     calendarTargetRows = rows;
-    saveCalendarTargets(rows);
+    saveCalendarTargets(rows).catch(() => {});
 }
 
 function syncTargetName(select) {
@@ -1319,7 +1377,7 @@ function changeTargetColor(select) {
     clearTargetAction();
     const rows = currentTargetRows();
     calendarTargetRows = rows;
-    saveCalendarTargets(rows);
+    saveCalendarTargets(rows).catch(() => {});
 }
 
 function removeCalendarTarget(index) {
@@ -1327,13 +1385,33 @@ function removeCalendarTarget(index) {
     const rows = currentTargetRows();
     const row = rows[index];
     if (!row) return;
+    // An empty row, or a second row for a calendar still in use, owns no events.
+    if (!row.id || rows.some((other, i) => i !== index && other.id === row.id)) {
+        dropTargetRow(index).catch(() => {});
+        return;
+    }
     showTargetAction({
         kind: 'delete-target',
         index,
         calendarID: row.id,
         sources: ['radarr', 'sonarr', 'steam'],
-        message: `Remove ${row.name || row.id || 'this calendar'}? All Calendarr-managed events on that Google calendar will be deleted.`,
+        message: `Remove ${row.name || row.id}? You can also delete the Calendarr events already on that Google calendar.`,
     });
+}
+
+function dropTargetRow(index) {
+    const rows = currentTargetRows();
+    rows.splice(index, 1);
+    renderCalendarTargets(rows);
+    return saveCalendarTargets(currentTargetRows());
+}
+
+function removeTargetOnly() {
+    const action = pendingTargetAction;
+    if (!action) return;
+    dropTargetRow(action.index)
+        .then(() => setTargetActionStatus('Calendar removed. Its existing events were left alone.', 'success'))
+        .catch(err => setTargetActionStatus('Could not remove it: ' + err.message, 'danger'));
 }
 
 const addTargetBtn = document.getElementById('add-calendar-target');
@@ -1344,7 +1422,7 @@ if (addTargetBtn) {
         if (rows.length >= 5) return;
         rows.push({ id: '', name: '', radarr: true, sonarr: true, steam: false, radarrColor: '', sonarrColor: '', steamColor: '', originalRadarr: false, originalSonarr: false, originalSteam: false });
         renderCalendarTargets(rows);
-        saveCalendarTargets(currentTargetRows());
+        if (targetStatusEl) targetStatusEl.textContent = 'Choose a calendar for the new row.';
     });
 }
 
@@ -1361,8 +1439,12 @@ function showTargetAction(action) {
     targetActionEl.innerHTML = `<div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
         <span><i class="bi bi-exclamation-triangle me-1"></i>${escapeHtml(action.message)}</span>
         <span class="d-flex gap-2">
-            <button type="button" class="btn btn-sm btn-danger" onclick="confirmTargetAction()">Yes</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cancelTargetAction()">No</button>
+            ${action.kind === 'delete-target'
+                ? `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="removeTargetOnly()">Remove only</button>
+                   <button type="button" class="btn btn-sm btn-danger" onclick="confirmTargetAction()">Remove and delete events</button>
+                   <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cancelTargetAction()">Cancel</button>`
+                : `<button type="button" class="btn btn-sm btn-danger" onclick="confirmTargetAction()">Yes</button>
+                   <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cancelTargetAction()">No</button>`}
         </span>
     </div>`;
     targetActionEl.classList.remove('d-none');
@@ -1387,19 +1469,14 @@ function confirmTargetAction() {
     targetActionEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Working...';
     if (action.kind === 'delete-target') {
         cleanupTargetEvents(action.calendarID, action.sources)
-            .then(() => {
-                const rows = currentTargetRows();
-                rows.splice(action.index, 1);
-                renderCalendarTargets(rows);
-                return saveCalendarTargets(rows);
-            })
+            .then(() => dropTargetRow(action.index))
             .then(() => setTargetActionStatus('Calendar target removed and cleanup completed.', 'success'))
-            .catch(err => setTargetActionStatus('Cleanup failed: ' + err, 'danger'));
+            .catch(err => setTargetActionStatus(`Not removed: ${err.message} To remove the calendar and leave its events, choose Remove only.`, 'danger'));
         return;
     }
     cleanupTargetEvents(action.calendarID, action.sources)
         .then(data => setTargetActionStatus(`Cleanup complete. Deleted ${data.deleted || 0} event(s).`, 'success'))
-        .catch(err => setTargetActionStatus('Cleanup failed: ' + err, 'danger'));
+        .catch(err => setTargetActionStatus('Cleanup failed: ' + err.message, 'danger'));
 }
 
 function setTargetActionStatus(message, kind) {
@@ -1439,7 +1516,7 @@ function waitForCleanupDone() {
                         }
                         return;
                     }
-                    setTimeout(poll, 1500);
+                    reject(new Error(data.message || 'Calendarr restarted before the cleanup finished.'));
                 })
                 .catch(() => setTimeout(poll, 2000));
         };
@@ -1447,6 +1524,10 @@ function waitForCleanupDone() {
     });
 }
 
+let targetSaves = Promise.resolve();
+let targetSavesWaiting = 0;
+
+// Saves go one at a time and in order. Only the last one updates the switches.
 function saveCalendarTargets(rows) {
     const targets = rows.map(row => ({
         id: row.id,
@@ -1458,35 +1539,66 @@ function saveCalendarTargets(rows) {
         sonarr_color_id: row.sonarrColor || '',
         steam_color_id: row.steamColor || '',
     }));
+    targetSavesWaiting++;
     if (targetStatusEl) targetStatusEl.textContent = 'Saving calendar targets...';
-    return csrfFetch('/api/settings/calendar-targets', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ targets })
-    })
+    const save = targetSaves
+        .then(() => csrfFetch('/api/settings/calendar-targets', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ targets })
+        }))
         .then(r => r.json())
         .then(data => {
             if (!data.ok) throw new Error(data.message || 'Save failed');
-            calendarTargetRows = (data.targets || targets).map(target => ({
-                id: target.id,
-                name: target.name,
-                radarr: !!target.radarr_enabled,
-                sonarr: !!target.sonarr_enabled,
-                steam: !!target.steam_enabled,
-                radarrColor: target.radarr_color_id || '',
-                sonarrColor: target.sonarr_color_id || '',
-                steamColor: target.steam_color_id || '',
-                originalRadarr: !!target.radarr_enabled,
-                originalSonarr: !!target.sonarr_enabled,
-                originalSteam: !!target.steam_enabled,
-            }));
-            if (targetStatusEl) targetStatusEl.textContent = 'Calendar targets saved.';
+            settingsVersion = data.settings_version;
+            if (targetSavesWaiting === 1) showSavedTargets(rows, data.targets || []);
             return data;
         })
         .catch(err => {
             if (targetStatusEl) targetStatusEl.textContent = 'Calendar target save failed: ' + err.message;
             throw err;
-        });
+        })
+        .finally(() => { targetSavesWaiting--; });
+    targetSaves = save.catch(() => {});
+    return save;
+}
+
+// Shows what the server really saved. It skips empty and repeated calendars,
+// and keeps Steam on for one calendar while Steam is on.
+function showSavedTargets(rows, saved) {
+    const left = new Map(saved.map(target => [target.id.toLowerCase(), target]));
+    let note = 'Calendar targets saved.';
+    calendarTargetRows = rows.map((row, i) => {
+        const key = (row.id || '').toLowerCase();
+        const target = left.get(key);
+        left.delete(key);
+        if (!target) {
+            note = row.id
+                ? 'Each calendar can be used once. Choose a different one for the extra row.'
+                : 'Choose a calendar for the new row.';
+            return { ...row, originalRadarr: false, originalSonarr: false, originalSteam: false };
+        }
+        const steamToggle = document.getElementById(`calendar_target_steam_${i}`);
+        if (target.steam_enabled && steamToggle && !steamToggle.checked) {
+            steamToggle.checked = true;
+            toggleTargetColorState(steamToggle);
+            note = 'Steam needs one calendar, so it stays on here. To stop Steam releases, turn off Steam under Media Sources.';
+        }
+        return {
+            id: target.id,
+            name: target.name,
+            radarr: !!target.radarr_enabled,
+            sonarr: !!target.sonarr_enabled,
+            steam: !!target.steam_enabled,
+            radarrColor: target.radarr_color_id || '',
+            sonarrColor: target.sonarr_color_id || '',
+            steamColor: target.steam_color_id || '',
+            originalRadarr: !!target.radarr_enabled,
+            originalSonarr: !!target.sonarr_enabled,
+            originalSteam: !!target.steam_enabled,
+        };
+    });
+    if (targetStatusEl) targetStatusEl.textContent = note;
 }
 
 if (targetsEl) {
@@ -1497,7 +1609,8 @@ if (targetsEl) {
             if (!data.ok || !data.calendars || data.calendars.length === 0) {
                 targetsEl.innerHTML = '<div class="text-muted" style="font-size:0.85rem;">Could not load calendars</div>';
                 if (errEl) {
-                    errEl.textContent = 'Could not load your calendar list. Disconnect and reconnect your Google account to grant the required permissions.';
+                    errEl.textContent = 'Could not load your calendar list. ' + (data.error ? 'Google said: ' + data.error + ' ' : '') +
+                        'If this keeps happening, disconnect and reconnect your Google account.';
                     errEl.classList.remove('d-none');
                 }
                 return;
@@ -1598,6 +1711,16 @@ if (setPasswordBtn) {
             });
     });
 }
+
+// Enter in these boxes changes the password. Without this it would save the
+// rest of the settings and quietly drop the password.
+['webui-old-password', 'webui-new-password', 'webui-confirm-password'].forEach(id => {
+    document.getElementById(id)?.addEventListener('keydown', e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        if (!setPasswordBtn.disabled) setPasswordBtn.click();
+    });
+});
 
 const clearPasswordBtn = document.getElementById('webui-clear-password-btn');
 if (clearPasswordBtn) {

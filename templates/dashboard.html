@@ -488,14 +488,14 @@ function restartService() {
                 btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Restart Service';
                 return;
             }
-            // Poll until service comes back up
-            const poll = setInterval(() => {
-                fetch('/api/status')
-                    .then(() => { clearInterval(poll); location.reload(); })
-                    .catch(() => {});
-            }, 2000);
+            reloadAfterRestart(data, message => {
+                showPageAlert('warning', message);
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Restart Service';
+            });
         })
-        .catch(() => {
+        .catch(err => {
+            showPageAlert('danger', 'Could not restart: ' + err.message);
             btn.disabled = false;
             btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Restart Service';
         });
@@ -503,7 +503,7 @@ function restartService() {
 
 function showPageAlert(cls, message) {
     const html = `<div class="alert alert-${cls} alert-dismissible fade show mb-3" role="alert">
-        ${message}
+        ${escHtml(message)}
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>`;
     document.querySelector('.main-content').insertAdjacentHTML('afterbegin', html);
@@ -534,7 +534,11 @@ function startPreview() {
                     '<div class="text-danger"><i class="bi bi-exclamation-circle"></i> ' + escHtml(data.message || 'Could not start preview.') + '</div>';
             }
         })
-        .catch(() => { resetPreviewBtn(); modal.hide(); });
+        .catch(err => {
+            resetPreviewBtn();
+            document.getElementById('preview-results').innerHTML =
+                '<div class="text-danger"><i class="bi bi-exclamation-circle"></i> Could not start the preview: ' + escHtml(err.message) + '</div>';
+        });
 }
 
 function resetPreviewBtn() {
@@ -554,6 +558,9 @@ function pollPreview() {
             } else if (data.done) {
                 resetPreviewBtn();
                 renderPreviewResults(data);
+            } else {
+                resetPreviewBtn();
+                renderPreviewResults({ error: data.message || 'Calendarr restarted before the preview finished. Please run it again.' });
             }
         })
         .catch(() => setTimeout(pollPreview, 2000));
@@ -601,7 +608,10 @@ function renderPreviewResults(data) {
 
 function applyPreviewChanges() {
     bootstrap.Modal.getInstance(document.getElementById('previewModal')).hide();
-    csrfFetch('/api/run', { method: 'POST' }).catch(() => {});
+    csrfFetch('/api/run', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => { if (!data.ok) showPageAlert('danger', data.message || 'The sync did not start.'); })
+        .catch(err => showPageAlert('danger', 'The sync did not start: ' + err.message));
 }
 
 // ---- Cleanup ----------------------------------------------------------------
@@ -694,6 +704,9 @@ function pollCleanup() {
             } else if (data.done) {
                 setCleanupIdle(trigger);
                 showPageAlert(data.ok ? 'success' : 'danger', data.message);
+            } else {
+                setCleanupIdle(trigger);
+                showPageAlert('danger', data.message || 'Calendarr restarted before the cleanup finished. Run it again to delete the rest.');
             }
         })
         .catch(() => setTimeout(pollCleanup, 2000));

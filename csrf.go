@@ -71,7 +71,7 @@ func rejectStalePage(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/login":
 		cfg, _ := loadConfig()
-		renderLogin(w, cfg.WebUIPasswordHash == "", stalePageSignIn)
+		renderLogin(w, cfg.WebUIPasswordHash == "", r.FormValue("remember") != "", stalePageSignIn)
 	case wantsJSON(r) || r.Header.Get("X-CSRF-Token") != "":
 		w.Header().Set(freshTokenHeader, csrfToken)
 		jsonError(w, http.StatusForbidden, stalePageForm)

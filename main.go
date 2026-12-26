@@ -326,6 +326,7 @@ func registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/cleanup/status", apiCleanupStatus)
 	mux.HandleFunc("/api/settings/save", apiSettingsSave)
 	mux.HandleFunc("/api/settings/calendar-targets", apiCalendarTargetsSave)
+	mux.HandleFunc("/api/settings/version", apiSettingsVersion)
 	mux.HandleFunc("/api/restart", apiRestart)
 	mux.HandleFunc("/api/ignored/save", apiIgnoredSave)
 	mux.HandleFunc("/api/sonarr-shows", apiSonarrShows)
@@ -358,7 +359,12 @@ func main() {
 	installFlag := flag.Bool("install", false, "Install Calendarr as a Windows service (Windows only, requires Administrator)")
 	uninstallFlag := flag.Bool("uninstall", false, "Uninstall the Calendarr Windows service (Windows only, requires Administrator)")
 	dataDirFlag := flag.String("data", "", "Data directory for config, logs, and history (default: current directory)")
+	versionFlag := flag.Bool("version", false, "Print the version and exit")
 	flag.Parse()
+	if *versionFlag {
+		fmt.Println(versionLine(appVersion))
+		return
+	}
 
 	if *dataDirFlag != "" {
 		dataDir = *dataDirFlag
@@ -397,6 +403,23 @@ func main() {
 	startApp()
 }
 
+// versionLine is what --version prints. The updater compares it before it
+// installs a download, so its form must not change.
+func versionLine(version string) string { return "Calendarr v" + version }
+
+const updateLogFile = "calendarr-update.log"
+
+// reportPreviousUpdate copies the update script's result to the daily log and
+// clears up after it.
+func reportPreviousUpdate() {
+	path := dataPath(updateLogFile)
+	if content, err := os.ReadFile(path); err == nil {
+		logEvent("[Updater] Previous update result:\n" + strings.TrimSpace(string(content)))
+		_ = os.Remove(path)
+	}
+	removeUpdateLeftovers()
+}
+
 // startApp contains all normal startup logic. Called directly from main()
 // when running from the command line, or from the Windows service Execute
 // handler when running as a service.
@@ -421,14 +444,9 @@ func startApp() {
 			_ = saveConfig(cfg)
 			logEvent("[Startup] First run — default config.json created")
 		} else {
+			logEvent(fmt.Sprintf("[Startup] ERROR: config.json could not be read: %v", err))
 			fmt.Fprintf(os.Stderr, "WARNING: could not load config.json: %v\n", err)
 		}
-	}
-
-	// If a previous auto-update ran, its batch left a result log. Read, log, delete.
-	if content, err := os.ReadFile(dataPath("calendarr-update.log")); err == nil {
-		logEvent("[Updater] Previous update result:\n" + strings.TrimSpace(string(content)))
-		_ = os.Remove(dataPath("calendarr-update.log"))
 	}
 
 	// Log startup details — useful for debugging service/path issues.
@@ -451,6 +469,11 @@ func startApp() {
 	safeGo(backgroundScheduler)
 	safeGo(backgroundUpdateChecker)
 	safeGo(sessionSweeper)
+	safeGo(func() {
+		// The update script is still watching the new version at this point.
+		time.Sleep(time.Minute)
+		reportPreviousUpdate()
+	})
 
 	mux := http.NewServeMux()
 	registerRoutes(mux)
@@ -458,6 +481,8 @@ func startApp() {
 	addr := fmt.Sprintf("%s:%d", bindAddr, cfg.WebPort)
 	fmt.Printf("%s v%s listening on http://%s\n", appName, appVersion, addr)
 	if err := http.ListenAndServe(addr, httpMiddleware(authMiddleware(csrfMiddleware(mux)))); err != nil {
+		// A Windows service has no visible stderr, so this must be in the log.
+		logEvent(fmt.Sprintf("[Startup] ERROR: The web page could not open on %s, so Calendarr is stopping: %v. If another program uses that port, change web_port in config.json.", addr, err))
 		fmt.Fprintln(os.Stderr, "Server error:", err)
 		os.Exit(1)
 	}

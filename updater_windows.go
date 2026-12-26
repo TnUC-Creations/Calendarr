@@ -1,16 +1,20 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
-// downloadUpdate downloads the new exe and sets up a self-deleting batch file
-// that stops the service, kills the tray app, swaps the exe, and restarts.
+// downloadUpdate downloads and checks the new exe, swaps it into place, and
+// launches a detached script that restarts the service. Everything that can fail
+// happens before the service stops, so a failure leaves the old version running.
 func downloadUpdate() error {
 	state := getUpdateState()
 	if !state.Available {
@@ -33,8 +37,10 @@ func downloadUpdate() error {
 	}
 	exeDir := filepath.Dir(exePath)
 	updatePath := filepath.Join(exeDir, "calendarr-update.exe")
-	batPath := filepath.Join(exeDir, "_update.bat")
-	logPath := dataPath("calendarr-update.log")
+	logPath, err := filepath.Abs(dataPath(updateLogFile))
+	if err != nil {
+		return fmt.Errorf("cannot determine data path: %w", err)
+	}
 
 	logEvent(fmt.Sprintf("[Updater] Starting update: v%s → v%s", appVersion, state.LatestVer))
 	appLog("[Updater] Downloading: %s", state.DownloadURL)
@@ -94,67 +100,104 @@ func downloadUpdate() error {
 		}
 	}
 
-	// Write the swap batch file.
-	// ping replaces timeout: timeout hangs when cmd has no console (CREATE_NO_WINDOW).
-	// Each step is logged to logPath; the result appears in the daily log on restart.
-	bat := updateBatchScript(updatePath, exePath, logPath, serviceName)
-	if err := os.WriteFile(batPath, []byte(bat), 0644); err != nil {
+	if err := checkUpdateRuns(updatePath, state.LatestVer); err != nil {
 		os.Remove(updatePath)
-		return fmt.Errorf("cannot write update script: %w", err)
+		return err
+	}
+	undo, err := swapExecutable(exePath, updatePath)
+	if err != nil {
+		os.Remove(updatePath)
+		return err
 	}
 
-	// Launch outside the service's Job Object (BREAKAWAY_FROM_JOB) so the batch
-	// survives the service stopping itself.
 	appLog("[Updater] Launching update script — service will stop in ~5 seconds")
-	if err := startDetached("cmd", "/c", batPath); err != nil {
-		os.Remove(updatePath)
-		os.Remove(batPath)
+	if err := runDetachedScript(exeDir, "_update.bat", updateScript,
+		"CALENDARR_EXE="+exePath, "CALENDARR_LOG="+logPath, "CALENDARR_SERVICE="+serviceName); err != nil {
+		undo()
 		return fmt.Errorf("cannot launch update script: %w", err)
 	}
-	logEvent(fmt.Sprintf("[Updater] Script launched — stopping %s, swapping exe, restarting", serviceName))
-
+	logEvent(fmt.Sprintf("[Updater] New version in place — restarting %s", serviceName))
 	return nil
 }
 
-func updateBatchScript(updatePath, exePath, logPath, serviceName string) string {
-	return fmt.Sprintf(
-		"@echo off\r\n"+
-			"echo [%%TIME%%] Update started. >> \"%s\"\r\n"+
-			"ping 127.0.0.1 -n 6 >nul 2>&1\r\n"+
-			"echo [%%TIME%%] Stopping service: %s >> \"%s\"\r\n"+
-			"net stop \"%s\" >> \"%s\" 2>&1\r\n"+
-			"if errorlevel 1 goto stop_failed\r\n"+
-			"ping 127.0.0.1 -n 3 >nul 2>&1\r\n"+
-			"echo [%%TIME%%] Copying new exe... >> \"%s\"\r\n"+
-			"copy /y \"%s\" \"%s\" >> \"%s\" 2>&1\r\n"+
-			"if errorlevel 1 goto copy_failed\r\n"+
-			"echo [%%TIME%%] Starting service: %s >> \"%s\"\r\n"+
-			"net start \"%s\" >> \"%s\" 2>&1\r\n"+
-			"if errorlevel 1 goto start_failed\r\n"+
-			"del /f /q \"%s\"\r\n"+
-			"echo [%%TIME%%] Complete. >> \"%s\"\r\n"+
-			"del /f /q \"%%~f0\"\r\n"+
-			"exit /b 0\r\n"+
-			":stop_failed\r\n"+
-			"echo [%%TIME%%] ERROR: Failed stopping service. Payload and update script preserved. >> \"%s\"\r\n"+
-			"exit /b 1\r\n"+
-			":copy_failed\r\n"+
-			"echo [%%TIME%%] ERROR: Failed copying new exe. Payload and update script preserved. >> \"%s\"\r\n"+
-			"exit /b 1\r\n"+
-			":start_failed\r\n"+
-			"echo [%%TIME%%] ERROR: Failed starting service. Payload and update script preserved. >> \"%s\"\r\n"+
-			"exit /b 1\r\n",
-		logPath,
-		serviceName, logPath,
-		serviceName, logPath,
-		logPath,
-		updatePath, exePath, logPath,
-		serviceName, logPath,
-		serviceName, logPath,
-		updatePath,
-		logPath,
-		logPath,
-		logPath,
-		logPath,
-	)
+// checkUpdateRuns starts the downloaded exe with --version, so a file that can't
+// run here, or is not the version that was offered, never replaces the old one.
+func checkUpdateRuns(updatePath, wantVersion string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, updatePath, "--version").Output()
+	if err != nil {
+		return fmt.Errorf("the downloaded version does not run on this computer: %w", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != versionLine(wantVersion) {
+		return fmt.Errorf("the download is %q, but v%s was expected", got, wantVersion)
+	}
+	return nil
+}
+
+// swapExecutable moves the running exe aside and puts the new one in its place.
+// Windows allows renaming an exe that is running, but not overwriting it. The
+// returned func puts the old one back.
+func swapExecutable(exePath, updatePath string) (undo func(), err error) {
+	oldPath := exePath + ".old"
+	if err := os.Remove(oldPath); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("the previous update is still waiting for a restart, so restart the service first: %w", err)
+	}
+	if err := os.Rename(exePath, oldPath); err != nil {
+		return nil, fmt.Errorf("cannot replace calendarr.exe: %w", err)
+	}
+	if err := os.Rename(updatePath, exePath); err != nil {
+		if back := os.Rename(oldPath, exePath); back != nil {
+			return nil, fmt.Errorf("cannot install the new version (%v), and calendarr.exe is now named calendarr.exe.old: %w", err, back)
+		}
+		return nil, fmt.Errorf("cannot install the new version: %w", err)
+	}
+	return func() {
+		_ = os.Remove(exePath)
+		_ = os.Rename(oldPath, exePath)
+	}, nil
+}
+
+// updateScript restarts the service on the new exe, and puts the old one back if
+// the new one does not stay up. Paths come from the environment, because cmd
+// misreads some characters when they are written into the file. ping replaces
+// timeout, which fails without a console.
+const updateScript = `@echo off
+echo [%TIME%] Update started. >> "%CALENDARR_LOG%"
+ping 127.0.0.1 -n 6 >nul 2>&1
+echo [%TIME%] Stopping the service. >> "%CALENDARR_LOG%"
+net stop "%CALENDARR_SERVICE%" >> "%CALENDARR_LOG%" 2>&1
+if errorlevel 1 goto stop_failed
+ping 127.0.0.1 -n 3 >nul 2>&1
+echo [%TIME%] Starting the new version. >> "%CALENDARR_LOG%"
+net start "%CALENDARR_SERVICE%" >> "%CALENDARR_LOG%" 2>&1
+if errorlevel 1 goto roll_back
+ping 127.0.0.1 -n 16 >nul 2>&1
+sc query "%CALENDARR_SERVICE%" | "%SystemRoot%\System32\find.exe" "RUNNING" >nul
+if errorlevel 1 goto roll_back
+echo [%TIME%] Complete. >> "%CALENDARR_LOG%"
+goto end
+:stop_failed
+echo [%TIME%] ERROR: The service did not stop. The new version starts at the next restart. >> "%CALENDARR_LOG%"
+goto end
+:roll_back
+echo [%TIME%] ERROR: The new version did not stay running. Putting the previous version back. >> "%CALENDARR_LOG%"
+net stop "%CALENDARR_SERVICE%" >nul 2>&1
+move /y "%CALENDARR_EXE%" "%CALENDARR_EXE%.failed" >nul 2>&1
+move /y "%CALENDARR_EXE%.old" "%CALENDARR_EXE%" >> "%CALENDARR_LOG%" 2>&1
+net start "%CALENDARR_SERVICE%" >> "%CALENDARR_LOG%" 2>&1
+if errorlevel 1 echo [%TIME%] ERROR: The previous version did not start either. >> "%CALENDARR_LOG%"
+:end
+del /f /q "%~f0" & exit /b
+`
+
+// removeUpdateLeftovers deletes files from an update that has finished.
+func removeUpdateLeftovers() {
+	exePath, err := os.Executable()
+	if err != nil {
+		return
+	}
+	for _, path := range []string{exePath + ".old", exePath + ".failed", filepath.Join(filepath.Dir(exePath), "calendarr-update.exe")} {
+		_ = os.Remove(path)
+	}
 }

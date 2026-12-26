@@ -1026,9 +1026,21 @@ function checkNow(btn) {
                             btn.innerHTML = orig;
                             updateUI(d);
                         }
-                    });
+                    })
+                    .catch(err => { clearInterval(poll); checkFailed(err); });
             }, 800);
-        });
+        })
+        .catch(checkFailed);
+
+    function checkFailed(err) {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+        updateUI({ error: err.message });
+    }
+}
+
+function escText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 
 const canSelfUpdate = {{.SelfUpdate}};
@@ -1043,23 +1055,21 @@ function applyUpdate(btn) {
         .then(d => {
             if (d.ok) {
                 btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Restarting...';
-                // Poll until the service goes down then comes back, then reload.
-                let wentDown = false;
-                const poll = setInterval(() => {
-                    fetch('/api/status')
-                        .then(r => {
-                            if (wentDown) {
-                                clearInterval(poll);
-                                window.location.reload();
-                            }
-                        })
-                        .catch(() => { wentDown = true; });
-                }, 2000);
+                reloadAfterRestart(d, message => {
+                    btn.disabled = false;
+                    btn.innerHTML = orig;
+                    alert(message);
+                });
             } else {
                 btn.disabled = false;
                 btn.innerHTML = orig;
                 alert('Update failed: ' + d.message);
             }
+        })
+        .catch(err => {
+            btn.disabled = false;
+            btn.innerHTML = orig;
+            alert('Update failed: ' + err.message);
         });
 }
 
@@ -1071,24 +1081,24 @@ function updateUI(d) {
 
     if (d.available && !d.error) {
         latestEl.innerHTML =
-            '<span class="badge bg-primary px-2">v' + d.latest_ver + '</span> ' +
+            '<span class="badge bg-primary px-2">v' + escText(d.latest_ver) + '</span> ' +
             '<span class="badge bg-success ms-1">Update available</span>';
         actionsEl.innerHTML =
             '<div class="d-flex gap-2 flex-wrap">' +
-            (d.release_url ? '<a href="' + d.release_url + '" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="bi bi-journal-text"></i> Release Notes</a>' : '') +
-            (canSelfUpdate ? '<button class="btn btn-sm btn-primary" onclick="applyUpdate(this)"><i class="bi bi-download"></i> Download &amp; Install v' + d.latest_ver + '</button>' : '') +
+            (d.release_url ? '<a href="' + escText(d.release_url) + '" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="bi bi-journal-text"></i> Release Notes</a>' : '') +
+            (canSelfUpdate ? '<button class="btn btn-sm btn-primary" onclick="applyUpdate(this)"><i class="bi bi-download"></i> Download &amp; Install v' + escText(d.latest_ver) + '</button>' : '') +
             '</div>' +
             '<button class="btn btn-sm btn-outline-secondary" onclick="checkNow(this)"><i class="bi bi-arrow-clockwise"></i> Check Now</button>';
     } else if (d.error) {
-        latestEl.innerHTML = '<span class="text-muted" style="font-size:0.85rem;" title="' + d.error + '">Unable to install</span>';
+        latestEl.innerHTML = '<span class="text-muted" style="font-size:0.85rem;" title="' + escText(d.error) + '">Could not check for updates</span>';
         actionsEl.innerHTML =
             '<div class="d-flex gap-2 flex-wrap">' +
-            (d.release_url ? '<a href="' + d.release_url + '" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="bi bi-journal-text"></i> Release Notes</a>' : '') +
+            (d.release_url ? '<a href="' + escText(d.release_url) + '" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="bi bi-journal-text"></i> Release Notes</a>' : '') +
             '</div>' +
             '<button class="btn btn-sm btn-outline-secondary" onclick="checkNow(this)"><i class="bi bi-arrow-clockwise"></i> Check Now</button>';
     } else if (d.latest_ver) {
         latestEl.innerHTML =
-            '<span class="badge bg-secondary px-2">v' + d.latest_ver + '</span> ' +
+            '<span class="badge bg-secondary px-2">v' + escText(d.latest_ver) + '</span> ' +
             '<span class="text-muted ms-1" style="font-size:0.82rem;">Up to date</span>';
     }
     if (lastEl && d.last_checked) lastEl.textContent = d.last_checked;

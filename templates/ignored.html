@@ -62,7 +62,7 @@
             <div class="card-body p-2 d-flex flex-column gap-2">
                 <input type="text" class="form-control form-control-sm" id="active-search"
                        placeholder="Filter..." autocomplete="off">
-                <div id="active-list" class="custom-list">
+                <div id="active-list" class="custom-list" role="listbox" aria-multiselectable="true" aria-label="Active shows">
                     <div class="custom-list-item text-muted" id="active-loading">Loading from Sonarr...</div>
                 </div>
             </div>
@@ -94,7 +94,7 @@
             <div class="card-body p-2 d-flex flex-column gap-2">
                 <input type="text" class="form-control form-control-sm" id="ignored-search"
                        placeholder="Filter..." autocomplete="off">
-                <div id="ignored-list" class="custom-list">
+                <div id="ignored-list" class="custom-list" role="listbox" aria-multiselectable="true" aria-label="Ignored shows">
                     {{range .Shows}}
                         <div class="custom-list-item" data-value="{{.}}">{{.}}</div>
                     {{end}}
@@ -182,7 +182,18 @@ function listOf(item) {
 }
 
 function attachItemEvents(item) {
-    item.addEventListener('click', e => handleItemClick(e, item));
+    item.tabIndex = 0;
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', 'false');
+    item.addEventListener('click', e => { handleItemClick(e, item); markSelected(); });
+    // Space or Enter adds a show to the selection; the arrow buttons then move it.
+    item.addEventListener('keydown', e => {
+        if (e.key !== ' ' && e.key !== 'Enter') return;
+        e.preventDefault();
+        item.classList.toggle('selected');
+        lastClicked[listOf(item)] = item;
+        markSelected();
+    });
     item.addEventListener('dblclick', () => {
         const side   = listOf(item);
         const fromEl = side === 'active' ? activeEl : ignoredEl;
@@ -199,6 +210,11 @@ function attachItemEvents(item) {
         applyFilter(ignoredSearch, ignoredEl);
         autoSave();
     });
+}
+
+function markSelected() {
+    [activeEl, ignoredEl].forEach(el => getItems(el).forEach(i =>
+        i.setAttribute('aria-selected', i.classList.contains('selected'))));
 }
 
 function handleItemClick(e, item) {
@@ -268,27 +284,55 @@ function moveAndFilter(from, to, all = false) {
 
 // ---- Auto-save ----
 
-function autoSave() {
-    saveStatus.innerHTML = '<span class="text-muted"><span class="spinner-border spinner-border-sm" style="width:0.65rem;height:0.65rem;"></span> Saving...</span>';
-    csrfFetch('/api/ignored/save', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ shows: getValues(ignoredEl) })
-    })
-    .then(r => r.json())
-    .then(data => {
-        saveStatus.innerHTML = data.ok
-            ? '<span style="color:#7ee787;"><i class="bi bi-check-lg"></i> Saved</span>'
-            : `<span class="text-danger"><i class="bi bi-x-lg"></i> ${data.message || 'Save failed'}</span>`;
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => { saveStatus.innerHTML = ''; }, 3000);
-    })
-    .catch(() => {
-        saveStatus.innerHTML = '<span class="text-danger"><i class="bi bi-x-lg"></i> Save failed</span>';
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => { saveStatus.innerHTML = ''; }, 3000);
-    });
+let ignoredVersion = '{{.Version}}';
+let ignoredSaves = Promise.resolve();
+let ignoredSavesWaiting = 0;
+
+function saveFailed(message) {
+    clearTimeout(saveTimer);
+    saveStatus.innerHTML = `<span class="text-danger"><i class="bi bi-x-lg"></i> Not saved. ${escText(message)}</span>`;
 }
+
+function escText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+// Saves go one at a time and in order, so a slow older list can't land last.
+function autoSave() {
+    const shows = getValues(ignoredEl);
+    clearTimeout(saveTimer);
+    ignoredSavesWaiting++;
+    saveStatus.innerHTML = '<span class="text-muted"><span class="spinner-border spinner-border-sm" style="width:0.65rem;height:0.65rem;"></span> Saving...</span>';
+    ignoredSaves = ignoredSaves
+        .then(() => csrfFetch('/api/ignored/save', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ shows })
+        }))
+        .then(r => r.json())
+        .then(data => {
+            if (!data.ok) throw new Error(data.message || 'Please try again.');
+            ignoredVersion = data.version;
+            if (ignoredSavesWaiting > 1) return;
+            saveStatus.innerHTML = '<span style="color:#7ee787;"><i class="bi bi-check-lg"></i> Saved</span>';
+            saveTimer = setTimeout(() => { saveStatus.innerHTML = ''; }, 3000);
+        })
+        .catch(err => saveFailed(err.message))
+        .finally(() => { ignoredSavesWaiting--; });
+}
+
+// A tab left open can show an old list. Reload it before it saves over a newer one.
+function checkIgnoredFresh() {
+    if (document.visibilityState !== 'visible' || ignoredSavesWaiting) return;
+    fetch('/api/settings/version')
+        .then(r => (r.status === 401 ? { ignored: '' } : r.json()))
+        .then(now => {
+            if (now.ignored !== undefined && now.ignored !== ignoredVersion && !ignoredSavesWaiting) location.reload();
+        })
+        .catch(() => {});
+}
+document.addEventListener('visibilitychange', checkIgnoredFresh);
+window.addEventListener('pageshow', e => { if (e.persisted) checkIgnoredFresh(); });
 
 // ---- Wire up existing server-rendered ignored items ----
 getItems(ignoredEl).forEach(item => attachItemEvents(item));

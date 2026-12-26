@@ -50,3 +50,5 @@ func requestRestart() error {
 func downloadUpdate() error {
 	return errors.New("in-app updates are only available on Windows; download the new version from the release page")
 }
+
+func removeUpdateLeftovers() {}

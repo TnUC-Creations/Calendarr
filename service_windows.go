@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -79,7 +81,7 @@ func installService(exePath, dataDirPath string) error {
 	return nil
 }
 
-// uninstallService removes the Calendarr Windows service registration.
+// uninstallService stops Calendarr and removes its service registration.
 func uninstallService() error {
 	m, err := mgr.Connect()
 	if err != nil {
@@ -92,16 +94,34 @@ func uninstallService() error {
 		return fmt.Errorf("service %q not found: %w", serviceName, err)
 	}
 	defer s.Close()
+	// Windows keeps a deleted service running until it stops, so stop it first.
+	if st, err := s.Control(svc.Stop); err == nil {
+		for i := 0; i < 60 && st.State != svc.Stopped; i++ {
+			time.Sleep(500 * time.Millisecond)
+			if st, err = s.Query(); err != nil {
+				break
+			}
+		}
+	}
 	return s.Delete()
 }
 
-// requestRestart stops and starts the Windows service from a detached batch
-// file, because the service cannot restart itself.
+const restartScript = `@echo off
+ping 127.0.0.1 -n 4 >nul 2>&1
+net stop "%CALENDARR_SERVICE%" >nul 2>&1
+ping 127.0.0.1 -n 3 >nul 2>&1
+net start "%CALENDARR_SERVICE%" >nul 2>&1
+del /f /q "%~f0" & exit /b
+`
+
+// requestRestart stops and starts the Windows service from a detached script,
+// because the service cannot restart itself. The script runs as the service
+// account, so it goes next to the exe and not in the data folder, where other
+// Windows users can change files.
 func requestRestart() error {
-	bat := dataPath("_restart.bat")
-	content := fmt.Sprintf("@echo off\r\ntimeout /t 5 /nobreak >nul\r\nnet stop \"%s\"\r\ntimeout /t 3 /nobreak >nul\r\nnet start \"%s\"\r\ndel /f /q \"%%~f0\"\r\n", serviceName, serviceName)
-	if err := os.WriteFile(bat, []byte(content), 0644); err != nil {
-		return fmt.Errorf("could not write restart script: %w", err)
+	exePath, err := os.Executable()
+	if err != nil {
+		return err
 	}
-	return startDetached("cmd", "/c", "start", "", "/min", bat)
+	return runDetachedScript(filepath.Dir(exePath), "_restart.bat", restartScript, "CALENDARR_SERVICE="+serviceName)
 }

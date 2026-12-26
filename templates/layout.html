@@ -295,6 +295,31 @@ function csrfFetch(url, options) {
     });
 }
 
+// Waits until Calendarr has restarted, then reloads the page. instance is the
+// start that is about to end; any other answer comes from the new one.
+function reloadAfterRestart(data, onTimeout) {
+    if (data.new_port) {
+        const url = `${location.protocol}//${location.hostname}:${data.new_port}/`;
+        onTimeout(`Calendarr is restarting on port ${data.new_port}. Open ${url} in a few seconds.`);
+        return;
+    }
+    const giveUpAt = Date.now() + 90000;
+    const poll = setInterval(() => {
+        fetch('/api/status')
+            .then(r => (r.status === 401 ? {} : r.json()))
+            .then(now => {
+                if (now.instance === data.instance) return;
+                clearInterval(poll);
+                location.reload();
+            })
+            .catch(() => {});
+        if (Date.now() > giveUpAt) {
+            clearInterval(poll);
+            onTimeout('Calendarr has not come back yet. Check that the service is running, then reload this page.');
+        }
+    }, 2000);
+}
+
 const _mobileNav = document.getElementById('mobileNav');
 if (_mobileNav) {
     _mobileNav.querySelectorAll('.nav-link').forEach(link => {

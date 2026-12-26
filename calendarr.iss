@@ -113,7 +113,11 @@ begin
   end;
 end;
 
-// On uninstall, ask whether to keep user data.
+// On uninstall, ask whether to keep user data. The answer is only remembered
+// here: the uninstall can still be cancelled, and the service is still running.
+var
+  DeleteUserData: Boolean;
+
 function InitializeUninstall(): Boolean;
 var
   Res: Integer;
@@ -125,8 +129,12 @@ begin
     'Click No to delete everything.',
     mbConfirmation, MB_YESNO
   );
-  // We always proceed with uninstall; data removal handled separately.
-  if Res = IDNO then
-    DelTree(ExpandConstant('{commonappdata}\Calendarr'), True, True, True);
+  DeleteUserData := (Res = IDNO);
   Result := True;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usPostUninstall) and DeleteUserData then
+    DelTree(ExpandConstant('{commonappdata}\Calendarr'), True, True, True);
 end;

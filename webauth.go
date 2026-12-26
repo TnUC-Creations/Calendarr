@@ -387,7 +387,7 @@ func authMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		redirectOrJSON(w, r, "/login", "Authentication required.")
+		redirectOrJSON(w, r, "/login", "You're signed out. Reload this page to sign in again.")
 	})
 }
 

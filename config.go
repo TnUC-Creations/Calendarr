@@ -239,7 +239,7 @@ func normalizeLoadedConfig(cfg *Config) {
 	if cfg.RunIntervalHours <= 0 {
 		cfg.RunIntervalHours = 6
 	}
-	if cfg.WebPort <= 0 {
+	if !validWebPort(cfg.WebPort) {
 		cfg.WebPort = 5000
 	}
 	cfg.WebBindAddress = normalizeWebBindAddress(cfg.WebBindAddress)
@@ -344,6 +344,8 @@ func cleanupConfigTmp() {
 		_ = os.Remove(tmp)
 	}
 }
+
+func validWebPort(port int) bool { return port >= 1 && port <= 65535 }
 
 func normalizeWebBindAddress(addr string) string {
 	addr = strings.TrimSpace(addr)

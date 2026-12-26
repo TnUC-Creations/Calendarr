@@ -313,7 +313,7 @@ func TestSignInPageOffersRememberMe(t *testing.T) {
 	startWithPassword(t, "correct horse")
 	for _, setup := range []bool{false, true} {
 		rec := httptest.NewRecorder()
-		renderLogin(rec, setup, "")
+		renderLogin(rec, setup, false, "")
 		body := rec.Body.String()
 		if !strings.Contains(body, `type="checkbox"`) || !strings.Contains(body, `name="remember"`) {
 			t.Errorf("setup=%v: no remember me box", setup)
