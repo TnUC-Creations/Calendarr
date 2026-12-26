@@ -210,3 +210,50 @@ func TestRestoreRefusesPasswordlessBackupWhenAddressIsOpen(t *testing.T) {
 		t.Fatalf("password after restore = %q, err = %v; the restore should have been refused", got.WebUIPasswordHash, err)
 	}
 }
+
+func TestOpenAddressWithoutPasswordStaysLocalWithoutSwitch(t *testing.T) {
+	t.Setenv(bindAddressEnv, "")
+	cfg := defaultConfig()
+	cfg.WebBindAddress = "0.0.0.0"
+	if got := listenAddress(cfg); got != "127.0.0.1" {
+		t.Fatalf("saved 0.0.0.0, no password: listen on %q, want 127.0.0.1", got)
+	}
+}
+
+func TestBindAddressSwitchIsNeverSaved(t *testing.T) {
+	useTempDataDir(t)
+	saved := func() string {
+		t.Helper()
+		t.Setenv(bindAddressEnv, "")
+		cfg, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.WebBindAddress
+	}
+
+	// First run with the switch on writes the default config.
+	t.Setenv(bindAddressEnv, "0.0.0.0")
+	cfg, _ := loadConfig()
+	if err := saveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := saved(); got != "127.0.0.1" {
+		t.Fatalf("after first run: saved address = %q, want 127.0.0.1", got)
+	}
+
+	// The owner's own choice survives a save made while the switch is on.
+	cfg = defaultConfig()
+	cfg.WebBindAddress = "0.0.0.0"
+	cfg.WebUIPasswordHash = "configured"
+	if err := saveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(bindAddressEnv, "127.0.0.1")
+	if err := mutateConfig(func(c *Config) error { c.MaxLogFiles = 7; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := saved(); got != "0.0.0.0" {
+		t.Fatalf("after an unrelated save: saved address = %q, want 0.0.0.0", got)
+	}
+}

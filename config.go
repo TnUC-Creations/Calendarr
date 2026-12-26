@@ -296,6 +296,9 @@ func saveConfig(cfg Config) error {
 // Writes go to a sibling .tmp file and are renamed into place so a crash mid-write
 // cannot corrupt the active config.
 func saveConfigLocked(cfg Config) error {
+	if bindAddressFixed() {
+		cfg.WebBindAddress = savedBindAddress()
+	}
 	cfg.WebBindAddress = normalizeWebBindAddress(cfg.WebBindAddress)
 	cfg.IgnoredShowsFile = sanitizedIgnoredShowsFile(cfg.IgnoredShowsFile)
 	cfg.SteamAPIKey = ""

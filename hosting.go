@@ -44,11 +44,23 @@ func applyBindAddressOverride(cfg *Config) {
 	}
 }
 
-// listenAddress is the address to open at startup. An environment switch can
-// skip the Settings page's password check, so without a password the page stays
-// local. Otherwise the first visitor on the network could set the password.
+// savedBindAddress returns the address in config.json, ignoring the switch.
+// Saves use it so the switch never ends up in the file and outlives itself.
+func savedBindAddress() string {
+	var saved struct {
+		WebBindAddress string `json:"web_bind_address"`
+	}
+	if data, err := os.ReadFile(dataPath(configFile)); err == nil {
+		_ = json.Unmarshal(data, &saved)
+	}
+	return normalizeWebBindAddress(saved.WebBindAddress)
+}
+
+// listenAddress is the address to open at startup. Without a password the page
+// stays local, however the address was set. Otherwise the first visitor on the
+// network could set the password.
 func listenAddress(cfg Config) string {
-	if bindAddressFixed() && cfg.WebBindAddress == "0.0.0.0" && strings.TrimSpace(cfg.WebUIPasswordHash) == "" {
+	if cfg.WebBindAddress == "0.0.0.0" && strings.TrimSpace(cfg.WebUIPasswordHash) == "" {
 		return "127.0.0.1"
 	}
 	return cfg.WebBindAddress
