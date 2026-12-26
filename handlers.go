@@ -764,6 +764,7 @@ func handleRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	normalizeLoadedConfig(&cfg)
+	applyBindAddressOverride(&cfg)
 	hasCalendar := strings.TrimSpace(cfg.CalendarID) != "" || len(cfg.CalendarTargets) > 0
 	if cfg.RadarrAPIKey == "" && cfg.SonarrAPIKey == "" && !hasCalendar {
 		setFlash(w, "danger", "Invalid backup — missing required fields.")

@@ -436,8 +436,12 @@ func startApp() {
 	if dataDir != "" {
 		dataDirLabel = dataDir
 	}
+	bindAddr := listenAddress(cfg)
 	logEvent(fmt.Sprintf("[Startup] Calendarr v%s | %s/%s | bind %s:%d | data: %s",
-		appVersion, runtime.GOOS, runtime.GOARCH, cfg.WebBindAddress, cfg.WebPort, dataDirLabel))
+		appVersion, runtime.GOOS, runtime.GOARCH, bindAddr, cfg.WebPort, dataDirLabel))
+	if bindAddr != cfg.WebBindAddress {
+		logEvent("[Startup] No Web UI password is set, so the web page is open on this computer only. Set one there, then restart.")
+	}
 	if syncHeld() {
 		logEvent("[Startup] Syncing is on hold (" + holdSyncEnv + "). Scheduled syncs, Run Now, and cleanup are blocked.")
 	}
@@ -450,7 +454,7 @@ func startApp() {
 	mux := http.NewServeMux()
 	registerRoutes(mux)
 
-	addr := fmt.Sprintf("%s:%d", cfg.WebBindAddress, cfg.WebPort)
+	addr := fmt.Sprintf("%s:%d", bindAddr, cfg.WebPort)
 	fmt.Printf("%s v%s listening on http://%s\n", appName, appVersion, addr)
 	if err := http.ListenAndServe(addr, httpMiddleware(authMiddleware(csrfMiddleware(mux)))); err != nil {
 		fmt.Fprintln(os.Stderr, "Server error:", err)

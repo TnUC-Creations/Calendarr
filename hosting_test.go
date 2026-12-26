@@ -1,8 +1,10 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -150,5 +152,61 @@ func TestHealthReportsSyncStatusOnlyWhenEnabled(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(body["version"].(string)), "secret") || len(body) != 5 {
 		t.Fatalf("/health = %v, want exactly five fields and no error text", body)
+	}
+}
+
+func TestListenAddressStaysLocalUntilPasswordIsSet(t *testing.T) {
+	t.Setenv(bindAddressEnv, "0.0.0.0")
+	cfg := defaultConfig()
+	applyBindAddressOverride(&cfg)
+	if got := listenAddress(cfg); got != "127.0.0.1" {
+		t.Fatalf("no password: listen on %q, want 127.0.0.1", got)
+	}
+	cfg.WebUIPasswordHash = "configured"
+	if got := listenAddress(cfg); got != "0.0.0.0" {
+		t.Fatalf("password set: listen on %q, want 0.0.0.0", got)
+	}
+}
+
+func TestRestoreRefusesPasswordlessBackupWhenAddressIsOpen(t *testing.T) {
+	useTempDataDir(t)
+	t.Setenv(bindAddressEnv, "0.0.0.0")
+	cfg := defaultConfig()
+	cfg.WebUIPasswordHash = "configured"
+	if err := saveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	var archive bytes.Buffer
+	zw := zip.NewWriter(&archive)
+	f, err := zw.Create("config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The backup itself looks harmless: local only, no password.
+	if _, err := f.Write([]byte(`{"web_bind_address":"127.0.0.1","radarr_api_key":"x","calendar_id":"primary"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var form bytes.Buffer
+	mw := multipart.NewWriter(&form)
+	part, err := mw.CreateFormFile("config_file", "backup.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(archive.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/restore", &form)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	handleRestore(httptest.NewRecorder(), req)
+
+	if got, err := loadConfig(); err != nil || got.WebUIPasswordHash != "configured" {
+		t.Fatalf("password after restore = %q, err = %v; the restore should have been refused", got.WebUIPasswordHash, err)
 	}
 }
