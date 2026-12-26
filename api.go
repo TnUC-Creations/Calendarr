@@ -101,13 +101,14 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 		changes = []RunChange{}
 	}
 	jsonOK(w, map[string]interface{}{
-		"is_running":       s.IsRunning,
-		"last_run":         lastRun,
-		"last_run_status":  s.LastRunStatus,
-		"last_run_stats":   map[string]int{"added": s.LastRunStats.Added, "updated": s.LastRunStats.Updated, "deleted": s.LastRunStats.Deleted},
-		"last_run_changes": changes,
-		"next_run":         nextRun,
-		"sync_progress":    s.SyncProgress,
+		"is_running":         s.IsRunning,
+		"last_run":           lastRun,
+		"last_run_status":    s.LastRunStatus,
+		"last_run_dot_class": statusDotClass(s.LastRunStatus),
+		"last_run_stats":     map[string]int{"added": s.LastRunStats.Added, "updated": s.LastRunStats.Updated, "deleted": s.LastRunStats.Deleted},
+		"last_run_changes":   changes,
+		"next_run":           nextRun,
+		"sync_progress":      s.SyncProgress,
 	})
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -160,5 +161,35 @@ func TestFinishCleanupOnPanicMarksCleanupFailed(t *testing.T) {
 	s := getCleanupState()
 	if s.Running || !s.Done || s.Ok == nil || *s.Ok || s.Scanned != 7 || s.Deleted != 2 {
 		t.Fatalf("cleanup state = %#v, want finished cleanup error preserving counts", s)
+	}
+}
+
+func TestAPIStatusDotClassFollowsLatestRun(t *testing.T) {
+	resetRuntimeStateForTest(t)
+	t.Cleanup(func() { resetRuntimeStateForTest(t) })
+
+	dotClass := func() string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		apiStatus(rec, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+		var body struct {
+			DotClass string `json:"last_run_dot_class"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode /api/status: %v", err)
+		}
+		return body.DotClass
+	}
+
+	if got := dotClass(); got != "dot-never" {
+		t.Fatalf("before any run: dot class = %q, want dot-never", got)
+	}
+	finishRun(time.Now(), "Error: Radarr unreachable", nil, SyncStats{})
+	if got := dotClass(); got != "dot-error" {
+		t.Fatalf("after failed run: dot class = %q, want dot-error", got)
+	}
+	finishRun(time.Now(), "Success", nil, SyncStats{})
+	if got := dotClass(); got != "dot-success" {
+		t.Fatalf("after recovery: dot class = %q, want dot-success", got)
 	}
 }

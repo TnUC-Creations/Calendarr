@@ -267,6 +267,20 @@ func TestDashboardScheduleShowsSteamBadge(t *testing.T) {
 	}
 }
 
+func TestDashboardPollingUpdatesResultDot(t *testing.T) {
+	src, err := os.ReadFile("templates/dashboard.html")
+	if err != nil {
+		t.Fatalf("read dashboard template: %v", err)
+	}
+	html := string(src)
+	if !strings.Contains(html, `<span class="status-dot {{.StatusDotClass}}" id="last-status-dot"></span>`) {
+		t.Fatal("result dot needs an id so polling can update it")
+	}
+	if !strings.Contains(html, `document.getElementById('last-status-dot').className = 'status-dot ' + data.last_run_dot_class;`) {
+		t.Fatal("polling must update the result dot along with the result text")
+	}
+}
+
 func TestDashboardTemplateRendersSourceHealthCards(t *testing.T) {
 	src, err := os.ReadFile("templates/dashboard.html")
 	if err != nil {

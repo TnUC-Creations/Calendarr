@@ -113,7 +113,7 @@
                     <tr>
                         <td class="text-muted ps-0">Result</td>
                         <td style="min-width:0; max-width:0; overflow-wrap:anywhere; word-break:break-word;">
-                            <span class="status-dot {{.StatusDotClass}}"></span>
+                            <span class="status-dot {{.StatusDotClass}}" id="last-status-dot"></span>
                             <span id="last-status">{{.LastRunStatus}}</span>
                         </td>
                     </tr>
@@ -407,6 +407,7 @@ function pollStatus() {
             if (data.next_run)
                 document.getElementById('next-run').textContent = new Date(data.next_run).toLocaleString();
             document.getElementById('last-status').textContent = data.last_run_status;
+            document.getElementById('last-status-dot').className = 'status-dot ' + data.last_run_dot_class;
 
             if (data.last_run_stats) {
                 document.getElementById('stat-added').textContent   = data.last_run_stats.added;
