@@ -111,6 +111,7 @@ function exportRows() {
 }
 
 function downloadText(filename, content, mime) {
+    if (downloadBlocked()) return;
     const blob = new Blob([content], {type: mime});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

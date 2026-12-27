@@ -42,6 +42,24 @@ var aboutBannerDarkData []byte
 //go:embed assets/about-banner-light.png
 var aboutBannerLightData []byte
 
+// Home-screen app files. The icons have a solid background, because iOS paints
+// see-through parts black.
+
+//go:embed assets/apple-touch-icon.png
+var appleTouchIconData []byte
+
+//go:embed assets/icon-192.png
+var icon192Data []byte
+
+//go:embed assets/icon-512.png
+var icon512Data []byte
+
+//go:embed assets/icon-maskable-512.png
+var iconMaskable512Data []byte
+
+//go:embed assets/manifest.webmanifest
+var manifestData []byte
+
 // ---- Flash messages (cookie-based) ------------------------------------------
 
 type FlashMsg struct {
@@ -111,6 +129,32 @@ func newBase(page string, r *http.Request, w http.ResponseWriter) PageBase {
 		AuthEnabled:       cfg.WebUIPasswordHash != "",
 		SyncHeld:          syncHeld(),
 	}
+}
+
+var errorPageTemplate = template.Must(template.New("error").Parse(`<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calendarr</title>
+</head>
+<body style="margin:0; padding:3rem 1.5rem; background:#141920; color:#c9d1d9; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; line-height:1.5;">
+    <p>{{.}}</p>
+    <p><a href="/" style="color:#e84393;">Back to Calendarr</a></p>
+</body>
+</html>
+`))
+
+// errorPage is http.Error with a link home. An app opened from a phone's home
+// screen has no back button, so a bare message would be a dead end there.
+func errorPage(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	if wantsJSON(r) {
+		http.Error(w, msg, status)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_ = errorPageTemplate.Execute(w, msg)
 }
 
 func render(w http.ResponseWriter, name string, data interface{}) {
@@ -348,7 +392,7 @@ func listLogFiles() []LogFile {
 
 func handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
-		http.NotFound(w, r)
+		errorPage(w, r, http.StatusNotFound, "Page not found.")
 		return
 	}
 	s := getAppState()
@@ -688,7 +732,7 @@ func handleLogsDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	path := filepath.Join(dataPath(logsDir), file)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		http.Error(w, "Log file not found.", 404)
+		errorPage(w, r, http.StatusNotFound, "Log file not found.")
 		return
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="`+file+`"`)
@@ -763,7 +807,7 @@ func handleBackup(w http.ResponseWriter, r *http.Request) {
 
 	configData, err := readDataFile(configFile)
 	if err != nil {
-		http.Error(w, "Could not read config file.", http.StatusInternalServerError)
+		errorPage(w, r, http.StatusInternalServerError, "Could not read config file.")
 		return
 	}
 	cfgEntry, _ := zw.Create("config.json")
@@ -976,7 +1020,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 	if setupMode && activeBindAddress == "0.0.0.0" {
 		// The first visitor on the network could otherwise choose the password.
 		// A restart without a password opens the page on this computer only.
-		http.Error(w, "The Web UI password is missing, so this page is closed. Restart Calendarr, then set a password from a browser on the server itself.", http.StatusServiceUnavailable)
+		errorPage(w, r, http.StatusServiceUnavailable, "The Web UI password is missing, so this page is closed. Restart Calendarr, then set a password from a browser on the server itself.")
 		return
 	}
 
@@ -1080,6 +1124,16 @@ func handleAboutBannerLight(w http.ResponseWriter, r *http.Request) {
 	writePNG(w, aboutBannerLightData)
 }
 
+func handleManifest(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/manifest+json")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Write(manifestData)
+}
+
+func servePNG(data []byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { writePNG(w, data) }
+}
+
 func writePNG(w http.ResponseWriter, data []byte) {
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
@@ -1134,6 +1188,7 @@ func loadTemplates() {
 	for _, p := range pages {
 		t := template.Must(template.New("").ParseFS(
 			templateFS,
+			"templates/app_head.html",
 			"templates/layout.html",
 			"templates/"+p+".html",
 		))
@@ -1142,6 +1197,7 @@ func loadTemplates() {
 	// Login is rendered standalone (no sidebar, no layout wrapper).
 	pageTemplates["login"] = template.Must(template.New("").ParseFS(
 		templateFS,
+		"templates/app_head.html",
 		"templates/login.html",
 	))
 }

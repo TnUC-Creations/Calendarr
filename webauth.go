@@ -31,9 +31,9 @@ const (
 	sessionsFile      = "web_sessions.json"
 
 	// An ordinary sign-in ends when the browser closes, or after a day. "Remember
-	// me" keeps the device signed in for 30 days, including across restarts.
+	// me" keeps the device signed in for 180 days, including across restarts.
 	browserSessionTTL    = 24 * time.Hour
-	rememberedSessionTTL = 30 * 24 * time.Hour
+	rememberedSessionTTL = 180 * 24 * time.Hour
 
 	bcryptCost     = 12
 	minPasswordLen = 8
@@ -362,7 +362,8 @@ func pruneAuthAttemptsLocked(now time.Time) {
 // authAllowlistedPath returns true for routes that bypass auth entirely.
 func authAllowlistedPath(p string) bool {
 	switch p {
-	case "/login", "/logout", "/favicon.ico", "/health", "/health/feed":
+	case "/login", "/logout", "/favicon.ico", "/health", "/health/feed",
+		"/apple-touch-icon.png", "/apple-touch-icon-precomposed.png":
 		return true
 	}
 	return strings.HasPrefix(p, "/assets/")
@@ -398,7 +399,7 @@ func authMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		redirectOrJSON(w, r, "/login", "You're signed out. Reload this page to sign in again.")
+		redirectOrJSON(w, r, "/login", "You're signed out. Reload this page or tap the Calendarr logo to sign in again.")
 	})
 }
 
@@ -421,7 +422,7 @@ func refuseWithoutSettings(w http.ResponseWriter, r *http.Request, err error) {
 		jsonError(w, http.StatusServiceUnavailable, msg)
 		return
 	}
-	http.Error(w, msg, http.StatusServiceUnavailable)
+	errorPage(w, r, http.StatusServiceUnavailable, msg)
 }
 
 // redirectOrJSON sends a 302 to the login page for browser navigation, or a

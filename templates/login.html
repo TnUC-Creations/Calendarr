@@ -2,11 +2,8 @@
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
 <head>
-    <script>(function(){var t=localStorage.getItem('calendarr-theme');if(t)document.documentElement.setAttribute('data-bs-theme',t);})();</script>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {{template "appHead"}}
     <title>{{if .SetupMode}}Set Web UI Password{{else}}Sign in{{end}} — Calendarr</title>
-    <link rel="icon" href="/favicon.ico" type="image/x-icon">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <style>
@@ -31,10 +28,11 @@
             color: var(--text);
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
             min-height: 100vh;
+            min-height: 100dvh;
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 1rem;
+            padding: calc(1rem + var(--safe-top)) calc(1rem + var(--safe-right)) calc(1rem + var(--safe-bottom)) calc(1rem + var(--safe-left));
         }
         .login-card {
             background-color: var(--bg-card);
@@ -145,7 +143,7 @@
             <div class="form-check mb-3" style="font-size:0.88rem;">
                 <input class="form-check-input" type="checkbox" name="remember" id="remember" value="1"{{if .Remember}} checked{{end}}>
                 <label class="form-check-label" for="remember">Remember me on this device</label>
-                <div class="text-muted" style="font-size:0.78rem;">Stays signed in for 30 days. Leave it off on a shared computer.</div>
+                <div class="text-muted" style="font-size:0.78rem;">Stays signed in for 180 days. Leave it off on a shared computer.</div>
             </div>
             <button type="submit" class="btn btn-primary">Set Password &amp; Sign in</button>
         </form>
@@ -169,7 +167,7 @@
             <div class="form-check mb-3" style="font-size:0.88rem;">
                 <input class="form-check-input" type="checkbox" name="remember" id="remember" value="1"{{if .Remember}} checked{{end}}>
                 <label class="form-check-label" for="remember">Remember me on this device</label>
-                <div class="text-muted" style="font-size:0.78rem;">Stays signed in for 30 days. Leave it off on a shared computer.</div>
+                <div class="text-muted" style="font-size:0.78rem;">Stays signed in for 180 days. Leave it off on a shared computer.</div>
             </div>
             <button type="submit" class="btn btn-primary">Sign in</button>
         </form>

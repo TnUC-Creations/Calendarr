@@ -113,6 +113,6 @@ func rejectTooLarge(w http.ResponseWriter, r *http.Request) {
 	case wantsJSON(r):
 		writeTooLarge(w, "")
 	default:
-		http.Error(w, "Request body too large.", http.StatusRequestEntityTooLarge)
+		errorPage(w, r, http.StatusRequestEntityTooLarge, "Request body too large.")
 	}
 }

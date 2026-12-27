@@ -1,8 +1,8 @@
 {{define "content"}}
 <style>
     /* Stay below the fixed top bar on phones. */
-    #settings-save-bar { top: 0; }
-    @media (max-width: 767.98px) { #settings-save-bar { top: 56px; } }
+    #settings-save-bar { top: var(--safe-top); }
+    @media (max-width: 767.98px) { #settings-save-bar { top: var(--topbar-height); } }
 </style>
 <h2 class="page-title"><i class="bi bi-gear-fill"></i> Settings</h2>
 
@@ -658,7 +658,7 @@
                             <p class="text-muted mb-3" style="font-size:0.88rem;">
                                 Required when Web UI Access is set to <strong>Local network</strong>.
                                 Optional but recommended even on Local only.
-                                To stay signed in on a device for 30 days, check <strong>Remember me</strong> when you sign in.
+                                To stay signed in on a device for 180 days, check <strong>Remember me</strong> when you sign in.
                                 Changing the password signs out every other device.
                             </p>
                             <div class="row g-3 align-items-end">
@@ -789,7 +789,7 @@
                                 <i class="bi bi-exclamation-triangle-fill me-1"></i>
                                 Backups contain API keys and Google access tokens. Store them like passwords.
                             </div>
-                            <a href="/backup" class="btn btn-outline-secondary">
+                            <a href="/backup" data-download class="btn btn-outline-secondary">
                                 <i class="bi bi-download"></i> Download Backup
                             </a>
                         </div>

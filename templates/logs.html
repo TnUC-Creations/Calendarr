@@ -23,7 +23,7 @@
                 <i class="bi bi-arrow-repeat"></i> Auto Refresh
             </button>
             {{if .SelectedFile}}
-            <a href="/logs/download?file={{.SelectedFile}}" class="btn btn-sm btn-outline-secondary">
+            <a href="/logs/download?file={{.SelectedFile}}" data-download class="btn btn-sm btn-outline-secondary">
                 <i class="bi bi-download"></i> Download
             </a>
             <form method="post" action="/logs/clear"

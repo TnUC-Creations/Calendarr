@@ -42,12 +42,8 @@
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
 <head>
-    <script>(function(){var t=localStorage.getItem('calendarr-theme');if(t)document.documentElement.setAttribute('data-bs-theme',t);})();</script>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {{template "appHead"}}
     <title>Calendarr</title>
-    <link rel="icon" href="/favicon.ico" type="image/x-icon">
-    <link rel="shortcut icon" href="/favicon.ico" type="image/x-icon">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <style>
@@ -60,6 +56,7 @@
             --accent-hover: #c7327e;
             --text:    #c9d1d9;
             --text-muted: #8b949e;
+            --topbar-height: calc(56px + var(--safe-top));
         }
         [data-bs-theme="light"] {
             --bg-deep: #f6f8fa;
@@ -91,7 +88,7 @@
         [data-bs-theme="light"] .change-updated    { color:#7a5800; }
 
         /* Desktop sidebar */
-        .sidebar { width:220px; min-height:100vh; background-color:var(--bg-dark); border-right:1px solid var(--border); position:fixed; top:0; left:0; display:flex; flex-direction:column; }
+        .sidebar { width:calc(220px + var(--safe-left)); padding:var(--safe-top) 0 var(--safe-bottom) var(--safe-left); background-color:var(--bg-dark); border-right:1px solid var(--border); position:fixed; top:0; bottom:0; left:0; overflow-y:auto; display:flex; flex-direction:column; }
         .sidebar-brand { padding:1.2rem 1.5rem; font-size:1.15rem; font-weight:700; color:var(--accent); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:0.5rem; letter-spacing:0.4px; }
         .sidebar .nav-link, #mobileNav .nav-link { color:var(--text-muted); padding:0.65rem 1.5rem; border-left:3px solid transparent; border-radius:0; display:flex; align-items:center; gap:0.6rem; font-size:0.92rem; transition:all 0.15s; }
         .sidebar .nav-link:hover, #mobileNav .nav-link:hover { color:var(--text); background-color:rgba(255,255,255,0.05); border-left-color:var(--border); }
@@ -109,7 +106,7 @@
         [data-bs-theme="light"] .theme-icon-moon { display:inline; }
 
         /* Main content */
-        .main-content { margin-left:220px; padding:2rem 2.5rem; min-height:100vh; }
+        .main-content { margin-left:calc(220px + var(--safe-left)); padding:calc(2rem + var(--safe-top)) calc(2.5rem + var(--safe-right)) calc(2rem + var(--safe-bottom)) 2.5rem; min-height:100vh; min-height:100dvh; }
         .page-title { font-size:1.4rem; font-weight:600; color:#e2e8f0; margin-bottom:1.5rem; padding-bottom:0.75rem; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:0.5rem; }
 
         /* Cards */
@@ -139,7 +136,9 @@
         pre.log-output { background-color:var(--bg-deep); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:1rem; max-height:620px; max-width:100%; overflow-x:hidden; overflow-y:auto; font-size:0.82rem; line-height:1.5; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
 
         /* Misc */
-        .list-group-item { background-color:transparent; border-color:var(--border); color:var(--text); }
+        .list-group-item { background-color:transparent; border-color:var(--border); color:var(--text); overflow-wrap:anywhere; }
+        .modal { padding-top:var(--safe-top); padding-bottom:var(--safe-bottom); }
+        .modal-body { overflow-wrap:anywhere; }
         .list-group-item:first-child { border-top:none; }
         .table { color:var(--text); }
         .table-borderless td { border:none; }
@@ -153,20 +152,24 @@
         .change-updated { color:#e3b341; }
 
         /* Mobile top bar */
-        .mobile-topbar { position:fixed; top:0; left:0; right:0; height:56px; background-color:var(--bg-dark); border-bottom:1px solid var(--border); z-index:1030; display:flex; align-items:center; padding:0 1rem; gap:0.75rem; }
+        .mobile-topbar { position:fixed; top:0; left:0; right:0; height:var(--topbar-height); background-color:var(--bg-dark); border-bottom:1px solid var(--border); z-index:1030; display:flex; align-items:center; padding:var(--safe-top) calc(1rem + var(--safe-right)) 0 calc(1rem + var(--safe-left)); gap:0.75rem; }
         .mobile-topbar .brand-text { font-size:1.1rem; font-weight:700; color:var(--accent); letter-spacing:0.4px; }
         .mobile-topbar .hamburger { background:none; border:none; color:var(--text); font-size:1.5rem; padding:0.2rem 0.4rem; line-height:1; cursor:pointer; border-radius:4px; }
         .mobile-topbar .hamburger:hover { background:rgba(255,255,255,0.07); }
 
         /* Mobile offcanvas nav */
-        #mobileNav { background-color:var(--bg-dark); border-right:1px solid var(--border); width:240px; }
+        #mobileNav { background-color:var(--bg-dark); border-right:1px solid var(--border); width:calc(240px + var(--safe-left)); padding:var(--safe-top) 0 var(--safe-bottom) var(--safe-left); }
         #mobileNav .offcanvas-header { border-bottom:1px solid var(--border); padding:1rem 1.5rem; }
         #mobileNav .mobile-brand { font-size:1.1rem; font-weight:700; color:var(--accent); letter-spacing:0.4px; display:flex; align-items:center; gap:0.5rem; }
         #mobileNav .offcanvas-body { padding:0; display:flex; flex-direction:column; }
 
         @media (max-width:767.98px) {
-            .main-content { margin-left:0; padding:1rem; padding-top:calc(56px + 1rem); }
+            .main-content { margin-left:0; padding:calc(1rem + var(--topbar-height)) calc(1rem + var(--safe-right)) calc(1rem + var(--safe-bottom)) calc(1rem + var(--safe-left)); }
             .page-title { font-size:1.2rem; }
+        }
+        /* iOS zooms in on a focused field with smaller text, and stays zoomed. */
+        @media (max-width:767.98px), (pointer:coarse) {
+            .form-control, .form-select { font-size:16px !important; }
         }
     </style>
 </head>
@@ -320,6 +323,17 @@ function reloadAfterRestart(data, onTimeout) {
     }, 2000);
 }
 
+// An iPhone home-screen app opens a download full screen with no way back, so
+// it points to Safari instead. Only iOS sets navigator.standalone.
+function downloadBlocked() {
+    if (!navigator.standalone) return false;
+    alert(`Downloads don't work in the home-screen app. Open ${location.origin} in Safari to get this file.`);
+    return true;
+}
+document.addEventListener('click', event => {
+    if (event.target.closest('a[data-download]') && downloadBlocked()) event.preventDefault();
+});
+
 const _mobileNav = document.getElementById('mobileNav');
 if (_mobileNav) {
     _mobileNav.querySelectorAll('.nav-link').forEach(link => {
@@ -330,7 +344,7 @@ if (_mobileNav) {
 function toggleTheme() {
     var current = document.documentElement.getAttribute('data-bs-theme') || 'dark';
     var next = current === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-bs-theme', next);
+    applyTheme(next);
     localStorage.setItem('calendarr-theme', next);
 }
 </script>

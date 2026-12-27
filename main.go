@@ -18,7 +18,7 @@ import (
 
 const (
 	appName    = "Calendarr"
-	appVersion = "1.15.0"
+	appVersion = "1.16.0"
 	appAuthor  = "TnUC Creations"
 	appCreated = "April 2026"
 
@@ -324,6 +324,14 @@ func registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/assets/sidebar-logo-v2.png", handleSidebarLogoV2)
 	mux.HandleFunc("/assets/about-banner-dark.png", handleAboutBannerDark)
 	mux.HandleFunc("/assets/about-banner-light.png", handleAboutBannerLight)
+	mux.HandleFunc("/assets/apple-touch-icon.png", servePNG(appleTouchIconData))
+	mux.HandleFunc("/assets/icon-192.png", servePNG(icon192Data))
+	mux.HandleFunc("/assets/icon-512.png", servePNG(icon512Data))
+	mux.HandleFunc("/assets/icon-maskable-512.png", servePNG(iconMaskable512Data))
+	mux.HandleFunc("/assets/manifest.webmanifest", handleManifest)
+	// iOS also looks for the icon here, without the page's sign-in.
+	mux.HandleFunc("/apple-touch-icon.png", servePNG(appleTouchIconData))
+	mux.HandleFunc("/apple-touch-icon-precomposed.png", servePNG(appleTouchIconData))
 
 	// Health endpoint — auth-exempt, used by the dashboard monitor
 	mux.HandleFunc("/health", apiHealth)

@@ -11,6 +11,7 @@ I originally made a small Python script years ago to solve this for my own setup
 - Sync Sonarr upcoming episodes to Google Calendar.
 - Runs quietly as a Windows service or a Linux systemd service.
 - Local web UI for settings, logs, history, ignored shows, preview changes, cleanup, and updates.
+- Opens like an app from your phone's home screen.
 - Google OAuth support with selectable calendars.
 - Optional Pushover notifications for added, updated, deleted, failed sync, or available update events.
 - Custom event title templates for movies and episodes.
@@ -54,6 +55,14 @@ Default API URLs are:
 Radarr: http://localhost:7878/api/v3
 Sonarr: http://localhost:8989/api/v3
 ```
+
+## On Your Phone
+
+1. Turn on Local network access and set a Web UI password, then open Calendarr on your phone.
+2. On an iPhone, use Safari and choose **Share > Add to Home Screen**. On Android, choose **Add to Home screen** in the browser menu.
+3. Open it from the new icon. If it asks you to sign in, check **Remember me** so it stays signed in for 180 days.
+
+This works over plain HTTP on your home network. It needs a connection to the server, because there is no offline mode. On an iPhone, download backups and logs from Safari instead.
 
 ## Google Calendar Notes
 

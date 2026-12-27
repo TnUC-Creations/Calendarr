@@ -1,4 +1,13 @@
 {{define "content"}}
+<style>
+    #history-table td:last-child { overflow-wrap:anywhere; }
+    @media (max-width:767.98px) {
+        /* Leave most of a phone's width for the event text. */
+        #history-table th:nth-child(1) { width:98px !important; }
+        #history-table th:nth-child(2) { width:88px !important; }
+        #history-table td:first-child { white-space:normal !important; }
+    }
+</style>
 <h2 class="page-title"><i class="bi bi-clock-history"></i> History</h2>
 
 <div class="card mb-4">
@@ -32,7 +41,7 @@
     <div class="card-body p-0">
         {{if .History}}
         <div class="table-responsive">
-            <table class="table table-sm mb-0" style="font-size:0.85rem;">
+            <table class="table table-sm mb-0" id="history-table" style="font-size:0.85rem;">
                 <thead style="background:rgba(255,255,255,0.04); border-bottom:1px solid var(--border);">
                     <tr>
                         <th class="ps-3 py-2" style="width:170px; color:var(--text-muted); font-weight:600;">Time</th>
